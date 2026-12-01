@@ -7,6 +7,10 @@ on:
         description: Make the game public
         type: boolean
         default: false
+      upload_art:
+        description: Upload the icon and thumbnails in zoo/art
+        type: boolean
+        default: false
   push:
     branches: [claude/roblox-forest-cat-game-qr4nzd]
     paths: [zoo/**, tools/roblox.py, .github/workflows/zoo.yml]
@@ -97,6 +101,20 @@ jobs:
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
         run: python3 zoo/tools/publish.py name | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Description, devices and server size
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes'
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py settings | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Icon and thumbnails
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes' && inputs.upload_art
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py art | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Make public
         if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes' && inputs.make_public
