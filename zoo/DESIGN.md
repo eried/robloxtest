@@ -1,6 +1,8 @@
 # Catch an Egg!
 
-Catch falling eggs, hatch cute animals, grow your zoo. A kind egg collector for kids 5 to 10, built after three critic agents reviewed v1 (scores 5, 6, 7 out of 10).
+Catch falling eggs, hatch cute animals, grow your zoo. A kind egg collector for kids 5 to 10.
+
+Built with a loop of critic agents: 3 concept critics, then 4 critics (kid playtester, audio director, art and UI director, bug hunter) over 4 rounds. Final scores: kid fun 8, audio 7.5 (8.5 expected after the last fixes), visuals 7.5, UI 7.5, store art 7, robustness 7 with every reported bug fixed and checked by its own repro script.
 
 ## Rules we keep
 - No reading needed: icons, numbers, colors, sounds.
@@ -21,13 +23,14 @@ Catch falling eggs, hatch cute animals, grow your zoo. A kind egg collector for 
 1. Eggs fall from the sky in the rings around your zoo. A shadow circle shows where. Stand under it to catch it in the air (sparkle, better luck) or pick it up after it lands.
 2. Carry a stack home (basket size). Walk onto your nest to drop them in.
 3. Eggs hatch by themselves, or faster when you tap. Confetti, a jingle by rarity, and the animal's own voice.
-4. A new animal gets its own pen spot. A repeat makes that animal level up: it grows, gets a star, and earns more.
+4. A new animal gets its own spot in its ring's pen in your zoo (grey "?" eggs show what is left to find). A repeat makes that animal level up: it grows, gets a star, and earns more.
 5. Animals fill your coin pot every second. Step on the pot: coin shower.
-6. Upgrade pads in your zoo (stand on one for a moment to buy): Basket (carry more), Shoes (run faster), Nest (hatch faster).
+6. Pads in your zoo (stand on one for a moment to buy): Basket (carry more), Shoes (run faster), Nest (hatch faster), Egg (an egg of your best ring, dearer for a while after each), and 🎪 decorations everyone can see.
 
 ## The island
 - Rings around the zoos: Meadow, Beach, Snow, Candy Clouds. Farther rings have rarer, richer animals.
-- Gates open when you have hatched enough eggs (paw icon, number and a filling ring).
+- Gates open after 8, 35 and 100 hatches (🐣 count on the gate).
+- Candy clouds throw you up into the falling eggs: sky catches are often golden.
 - Each gate has a bounce pad that launches you home in an arc. A Home button does the same.
 - 4 animals per ring (16) plus the secret: Pianka the black cat.
 
@@ -42,7 +45,7 @@ Catch falling eggs, hatch cute animals, grow your zoo. A kind egg collector for 
 - Rare hatches flash the sky for everyone with the owner's picture.
 
 ## Every day
-- A present egg waits on your nest each day. Day 7 in a row is a sure purple.
+- A present egg waits on your nest each day and hatches an animal you do not have yet. Day 7 in a row is a sure purple.
 
 ## Tech
 - Rojo project: server script, client script, shared Config and Animals builder.

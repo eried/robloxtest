@@ -1521,7 +1521,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local ground = Vector3.new(d.x, d.y, d.z)
 		local left = d.land - t
 		if left > 0 then
-			local k = math.clamp(left / Config.EggFallTime, 0, 1)
+			local k = math.clamp(left / (d.fall or Config.EggFallTime), 0, 1)
 			local h = Config.EggFallHeight * k * k
 			e.model:PivotTo(CFrame.new(ground + Vector3.new(0, h, 0)) * CFrame.Angles(0, clock * 3, 0))
 			local s = 1 + (1 - k) * 3.5
@@ -1633,7 +1633,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		animTick = 0
 		for _, view in views do
 			local center = view.cf.Position
-			if root and (center - root.Position).Magnitude < 170 then
+			if root and (center - root.Position).Magnitude < 120 then
 				local nestAt = (view.cf * CFrame.new(Config.Spots.nest)).Position
 				for id, a in view.animals do
 					a.phase += step

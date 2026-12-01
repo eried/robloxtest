@@ -111,11 +111,8 @@ spawn.Parent = world
 local function flower(at: Vector3, color: Color3, parent: Instance, size: number)
 	local s = size
 	part({ Name = "Stem", Size = Vector3.new(0.2 * s, 1.2 * s, 0.2 * s), CFrame = CFrame.new(at - Vector3.new(0, 0.6 * s, 0)), Color = Color3.fromRGB(70, 160, 60), CanCollide = false, CastShadow = false, Parent = parent })
-	for k = 0, 4 do
-		local a = k / 5 * 2 * math.pi
-		part({ Name = "Petal", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2 * s, 0.8 * s, 0.8 * s), CFrame = CFrame.new(at + Vector3.new(math.cos(a) * 0.45 * s, 0, math.sin(a) * 0.45 * s)) * CFrame.Angles(0, 0, math.rad(90)), Color = color, CanCollide = false, CastShadow = false, Parent = parent })
-	end
-	part({ Name = "FlowerMiddle", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.5 * s, CFrame = CFrame.new(at + Vector3.new(0, 0.1 * s, 0)), Color = Color3.fromRGB(255, 220, 60), CanCollide = false, Parent = parent })
+	part({ Name = "Petals", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.25 * s, 1.5 * s, 1.5 * s), CFrame = CFrame.new(at) * CFrame.Angles(0, 0, math.rad(90)), Color = color, CanCollide = false, CastShadow = false, Parent = parent })
+	part({ Name = "FlowerMiddle", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.55 * s, CFrame = CFrame.new(at + Vector3.new(0, 0.12 * s, 0)), Color = Color3.fromRGB(255, 220, 60), CanCollide = false, CastShadow = false, Parent = parent })
 end
 
 local PLOT_COLORS_HUB = {
@@ -192,8 +189,36 @@ local function fenceRing(r: number, style: { any }, withGates: boolean, height: 
 				-- What you see: a low fence, so the next ring shows over it
 				part({ Name = "Fence", Size = Vector3.new(width, 4, 1.6), CFrame = cf * CFrame.new(0, 2, 0), Color = style[1], Material = style[2], Parent = gates })
 			end
-			-- What stops you: a tall wall nobody sees
-			part({ Name = "FenceWall", Size = Vector3.new(width, height, 1), CFrame = cf * CFrame.new(0, height / 2, 0), Transparency = 1, Parent = gates })
+		end
+	end
+	-- What stops you: a tall wall nobody sees, in pieces three times longer
+	local wallCount = math.ceil(count / 3)
+	local wallHalf = (GATE_WIDTH / 2 + seg * 1.5) / r
+	for k = 0, wallCount - 1 do
+		local a = (k + 0.5) / wallCount * 2 * math.pi
+		local open = false
+		if withGates then
+			for _, g in GATE_ANGLES do
+				if angleGap(a, g) < wallHalf then
+					open = true
+				end
+			end
+		end
+		if not open then
+			local width = 2 * math.pi * r / wallCount + 0.6
+			local base = groundY(r - 1)
+			local pos = Vector3.new(math.cos(a) * r, base, math.sin(a) * r)
+			part({ Name = "FenceWall", Size = Vector3.new(width, height, 1.4), CFrame = CFrame.lookAt(pos, Vector3.new(0, base, 0)) * CFrame.new(0, height / 2, 0), Transparency = 1, Parent = gates })
+		end
+	end
+	-- Close the small gaps the long walls leave beside each gate
+	if withGates then
+		for _, g in GATE_ANGLES do
+			for _, side in { -1, 1 } do
+				local a = g + side * (GATE_WIDTH / 2 + 6) / r
+				local pos = Vector3.new(math.cos(a) * r, groundY(r - 1), math.sin(a) * r)
+				part({ Name = "FenceWall", Size = Vector3.new(12, height, 1.4), CFrame = CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0)) * CFrame.new(0, height / 2, 0), Transparency = 1, Parent = gates })
+			end
 		end
 	end
 end
@@ -366,11 +391,26 @@ local TINTS = {
 	{ Color3.fromRGB(255, 170, 210), Color3.fromRGB(255, 215, 235) },
 }
 for i, ring in Config.Rings do
+	local placed: { { pos: Vector3, r: number } } = {}
 	for k = 1, 40 do
-		local a = propRng:NextNumber(0, 2 * math.pi)
-		local rad = propRng:NextNumber(6, 14)
-		local r = propRng:NextNumber(ring.inner + rad + 2, ring.outer - rad - 2)
-		local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+		local a, rad, r, at
+		for _ = 1, 10 do
+			a = propRng:NextNumber(0, 2 * math.pi)
+			rad = propRng:NextNumber(6, 14)
+			r = propRng:NextNumber(ring.inner + rad + 2, ring.outer - rad - 2)
+			at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+			local clear = true
+			for _, other in placed do
+				if (flat(other.pos) - flat(at)).Magnitude < other.r + rad + 1 then
+					clear = false
+					break
+				end
+			end
+			if clear then
+				break
+			end
+		end
+		table.insert(placed, { pos = at, r = rad })
 		part({ Name = "Tint", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.1, rad * 2, rad * 2), CFrame = CFrame.new(at + Vector3.new(0, 0.03 + (k % 3) * 0.005, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = TINTS[i][k % 2 + 1], Material = ({ Enum.Material.Grass, Enum.Material.Sand, Enum.Material.Snow, Enum.Material.SmoothPlastic })[i], CanCollide = false, CastShadow = false, Parent = props })
 	end
 end
@@ -394,6 +434,13 @@ for k = 1, 28 do
 	c.CanCollide = false
 	blob("CloudPuff", Vector3.new(5, 2.6, 5), CFrame.new(at + Vector3.new(2, 1.6, 1)), Color3.fromRGB(255, 225, 245), clouds).CanCollide = false
 	table.insert(blocked, { pos = flat(at), r = 7 })
+end
+
+local cloudList: { BasePart } = {}
+for _, c in clouds:GetChildren() do
+	if c.Name == "BounceCloud" and c:IsA("BasePart") then
+		table.insert(cloudList, c)
+	end
 end
 
 -- One big landmark in each ring, twice: a barn, a sandcastle, an igloo, a cupcake
@@ -592,6 +639,7 @@ type State = {
 	tapSpent: number,
 	catchOffUntil: number,
 	highAt: number,
+	cloudAt: number,
 }
 local states: { [Player]: State } = {}
 
@@ -872,7 +920,7 @@ end
 -- Eggs
 local nextEggId = 0
 local function eggMessage(e: Egg)
-	return { id = e.id, r = e.r, m = e.m, k = e.k, x = e.pos.X, y = e.pos.Y, z = e.pos.Z, land = e.land, die = e.die }
+	return { id = e.id, r = e.r, m = e.m, k = e.k, x = e.pos.X, y = e.pos.Y, z = e.pos.Z, land = e.land, die = e.die, fall = e.fall }
 end
 
 local function freeSpot(ringIndex: number, near: Vector3?, margin: number?): Vector3?
@@ -1318,9 +1366,22 @@ retryLoad = function(s: State)
 			return
 		end
 		local stored, ok = loadProfile(s.player, s.session)
-		if ok and stored and states[s.player] == s then
+		if ok and stored and states[s.player] ~= s then
+			-- Left while we loaded: give the lock back
+			pcall(function()
+				store:UpdateAsync(profileKey(s.player), function(old: any)
+					if old and old.lock and old.lock.id == s.session then
+						old.lock = nil
+						return old
+					end
+					return nil
+				end)
+			end)
+			return
+		elseif ok and stored then
 			local temp = s.profile
 			stored.coins += temp.coins
+			stored.deco = math.max(stored.deco or 0, temp.deco or 0)
 			stored.pot += temp.pot
 			stored.hatched += temp.hatched
 			for k, v in temp.up do
@@ -1335,6 +1396,7 @@ retryLoad = function(s: State)
 			end
 			s.profile = stored
 			s.loaded = true
+			buildDeco(s.plot, stored.deco or 0)
 			updateZoo(s)
 			updateNest(s)
 			updateStats(s)
@@ -1407,6 +1469,7 @@ local function onPlayer(player: Player)
 		tapSpent = Config.TapBucket,
 		catchOffUntil = 0,
 		highAt = 0,
+		cloudAt = -10,
 	}
 	states[player] = s
 	player:SetAttribute("Plot", plot.index)
@@ -1591,6 +1654,7 @@ event.OnServerEvent:Connect(function(player: Player, kind: any, ...)
 		if t - s.lastHome > 3 then
 			s.lastHome = t
 			s.flyUntil = t + 4
+			s.suspectUntil = 0
 			-- No catching while flying, so asking to fly gives no advantage
 			s.catchOffUntil = t + 4
 		end
@@ -1735,12 +1799,19 @@ RunService.Heartbeat:Connect(function(dt: number)
 				end
 			end
 			-- Only real moves count, so a short network stall does not look like a jump
-			if not lp or moved > 0.01 or clock > s.flyUntil then
+			if not lp or clock <= s.flyUntil or clock - s.lastPosAt >= 0.5 then
 				s.lastPos = pos
 				s.lastPosAt = clock
 			end
 			if clock < s.suspectUntil then
 				continue
+			end
+		end
+		-- Near a candy cloud: the next few seconds up high count as a sky catch
+		for _, cloud in cloudList do
+			if (flat(cloud.Position) - here).Magnitude < 6 and pos.Y < cloud.Position.Y + 40 then
+				s.cloudAt = clock
+				break
 			end
 		end
 		-- Catch eggs
@@ -1760,7 +1831,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 				local k = math.clamp((e.land - t) / e.fall, 0, 1)
 				eggY += Config.EggFallHeight * k * k
 			end
-			local sky = t < e.land and pos.Y - e.pos.Y > 8 and math.abs(pos.Y - eggY) < 6 and (flat(e.pos) - here).Magnitude < Config.EggReach + 1.5
+			local sky = clock - s.cloudAt < 2.5 and t < e.land and pos.Y - e.pos.Y > 14 and math.abs(pos.Y - eggY) < 6 and (flat(e.pos) - here).Magnitude < Config.EggReach + 1.5
 			if sky or (t >= e.land - Config.AirCatchWindow and (flat(e.pos) - here).Magnitude < Config.EggReach and pos.Y - e.pos.Y < 9) then
 				local air = sky or (e.fall > 0 and t < e.land + 0.15)
 				local m = e.m
