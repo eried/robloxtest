@@ -59,11 +59,14 @@ local function source(id: number, looped: boolean?): Sound?
 	return new("Sound", { SoundId = "rbxassetid://" .. id, Looped = looped == true, Volume = 0, Parent = SoundService })
 end
 local sfx = source(Config.Sounds.SfxId)
-local music = source(Config.Sounds.MusicId, true)
 local party = source(Config.Sounds.PartyId, true)
+-- The island song, with a version for each ring: the music changes as you walk out
+local ringMusic: { Sound? } = { source(Config.Sounds.MusicId, true), source(Config.Sounds.BeachId, true), source(Config.Sounds.SnowId, true), source(Config.Sounds.CandyId, true) }
+local music = ringMusic[1]
+local ringPlaying = 1
 task.spawn(function()
 	local list = {}
-	for _, s in { sfx, music, party } :: { Sound? } do
+	for _, s in { sfx, party, ringMusic[1], ringMusic[2], ringMusic[3], ringMusic[4] } :: { Sound? } do
 		if s then
 			table.insert(list, s)
 		end
@@ -106,7 +109,7 @@ end
 
 -- Music: the island tune, and the party tune for shared moments
 local partyOn = false
-local MUSIC_VOL, PARTY_VOL = 0.35, 0.45
+local MUSIC_VOL, PARTY_VOL = 0.45, 0.5
 local duckUntil = 0
 -- Big moments push the music down for a moment
 local function duck(seconds: number)
@@ -140,7 +143,13 @@ local function corner(parent: Instance, r: number?)
 	new("UICorner", { CornerRadius = UDim.new(0, r or 14), Parent = parent })
 end
 local function stroke(parent: Instance, t: number?, color: Color3?)
-	new("UIStroke", { Thickness = t or 3, Color = color or Color3.fromRGB(40, 30, 60), Parent = parent })
+	local s = new("UIStroke", { Thickness = t or 3, Color = color or Color3.fromRGB(40, 30, 60), Parent = parent })
+	-- On a button the stroke goes around the button, and the text gets its own dark edge
+	if parent:IsA("GuiButton") then
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		;(parent :: any).TextStrokeColor3 = Color3.fromRGB(40, 30, 60)
+		;(parent :: any).TextStrokeTransparency = 0
+	end
 end
 local function pill(w: number, icon: string, color: Color3, order: number): (Frame, TextLabel)
 	local f = new("Frame", { Size = UDim2.fromOffset(w, 40), BackgroundColor3 = color, LayoutOrder = order, Parent = topRow })
@@ -172,6 +181,11 @@ local tapButton = new("TextButton", { AnchorPoint = Vector2.new(1, 1), Position 
 corner(tapButton, 50)
 stroke(tapButton, 4)
 local tapScale = new("UIScale", { Parent = tapButton })
+local tapFill = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.new(0.7, 0, 0, 10), BackgroundColor3 = Color3.fromRGB(90, 80, 110), Parent = tapButton })
+corner(tapFill, 5)
+local tapFillBar = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(110, 230, 120), Parent = tapFill })
+corner(tapFillBar, 5)
+local lastProgress = 0
 
 -- Standing on a pad: a bar fills, then it buys
 local padBar = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -150), Size = UDim2.fromOffset(180, 46), BackgroundColor3 = Color3.fromRGB(40, 30, 60), BackgroundTransparency = 0.2, Visible = false, Parent = gui })
@@ -217,7 +231,10 @@ local function viewport(parent: Instance, model: Model, size: UDim2, silhouette:
 	local mid = if ok and center then (center :: CFrame).Position else Vector3.new(0, 2, 0)
 	local h = if ok and size3 then math.max((size3 :: Vector3).X, (size3 :: Vector3).Y, (size3 :: Vector3).Z) else 5
 	cam.FieldOfView = 30
-	cam.CFrame = CFrame.lookAt(mid + Vector3.new(0, h * 0.35, -h * 2.2), mid)
+	local abs = vp.AbsoluteSize
+	local aspect = if abs and abs.Y > 0 then abs.X / abs.Y else 1
+	local dist = h * 2.2 / math.min(1, aspect)
+	cam.CFrame = CFrame.lookAt(mid + Vector3.new(0, h * 0.35, -dist), mid)
 	return vp
 end
 
@@ -394,6 +411,8 @@ Players.PlayerRemoving:Connect(function(p)
 	stacks[p] = nil
 end)
 
+local confetti: (at: Vector3, count: number) -> ()
+
 -- Billboards
 local function billboard(adornee: BasePart, size: UDim2, offset: Vector3, maxDistance: number?): BillboardGui
 	return new("BillboardGui", { Adornee = adornee, Size = size, StudsOffsetWorldSpace = offset, AlwaysOnTop = false, MaxDistance = maxDistance or 120, LightInfluence = 0, Parent = adornee })
@@ -419,14 +438,11 @@ type PlotView = {
 }
 local views: { [Model]: PlotView } = {}
 local ANIMAL_SPOTS = {}
--- Five rows across the back of the zoo, every other row shifted
+-- Five rows across the back of the zoo, inside the rails and clear of the pads on the left
 for row, z in { 0, 5, 10, 15, 19.5 } do
-	for _, x0 in { -18, -9, 0, 9, 18 } do
-		local x = x0 + (row % 2) * 3
-		-- Keep clear of the upgrade pads on the left
-		if not (z < 13 and x < -11) then
-			table.insert(ANIMAL_SPOTS, Vector3.new(x, 0, z))
-		end
+	local xs = if row % 2 == 1 then { -8, 1, 10, 18 } else { -4, 5, 14 }
+	for _, x in xs do
+		table.insert(ANIMAL_SPOTS, Vector3.new(x, 0, z))
 	end
 end
 local PAD_ICON = { basket = "🧺", shoes = "👟", nest = "🐣", egg = "🥚" }
@@ -650,7 +666,12 @@ local function buildBars()
 	for ring, list in bars do
 		if ring <= open then
 			for _, b in list do
-				b:Destroy()
+				-- The bar sinks into the ground with confetti
+				confetti(b.Position, 40)
+				TweenService:Create(b, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = b.CFrame - Vector3.new(0, 13, 0) }):Play()
+				task.delay(1.3, function()
+					b:Destroy()
+				end)
 			end
 			bars[ring] = nil
 		end
@@ -665,7 +686,7 @@ local function buildBars()
 				local bar = new("Part", { Name = "LockedGate", Size = Vector3.new(19, 12, 1), CFrame = cf, Color = (top :: BasePart).Color, Material = Enum.Material.ForceField, Anchored = true, CanCollide = true, Parent = fx })
 				local bb = billboard(bar, UDim2.fromOffset(200, 70), Vector3.new(0, 1, 0), 150)
 				local need = Config.Rings[ring].gate
-				local label = bbText(bb, "🐾 0/" .. need, 34)
+				local label = bbText(bb, "🐣 0/" .. need, 34)
 				bar:SetAttribute("Need", need)
 				label.Name = "Count"
 				table.insert(list, bar)
@@ -680,7 +701,7 @@ local function refreshBars()
 			local bb = bar:FindFirstChildOfClass("BillboardGui")
 			local label = bb and bb:FindFirstChild("Count") :: TextLabel?
 			if label then
-				label.Text = "🐾 " .. math.min(hatched, bar:GetAttribute("Need") :: number) .. "/" .. tostring(bar:GetAttribute("Need"))
+				label.Text = "🐣 " .. math.min(hatched, bar:GetAttribute("Need") :: number) .. "/" .. tostring(bar:GetAttribute("Need"))
 			end
 		end
 	end
@@ -713,7 +734,7 @@ local function addEgg(data: any)
 			end
 		end
 	end
-	new("Highlight", { FillTransparency = 1, OutlineColor = Color3.fromRGB(255, 240, 90), OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.Occluded, Parent = model })
+	new("Highlight", { FillTransparency = 1, OutlineColor = Color3.fromRGB(60, 40, 90), OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.Occluded, Parent = model })
 	eggs[data.id] = { data = data, model = model, ring = ringPart, shadow = shadow, landed = false }
 end
 
@@ -728,8 +749,10 @@ local function removeEgg(id: number, how: string)
 	local root = myRoot()
 	if (how == "caught" or how == "air") and root then
 		local n = #carryList(player)
-		sound("Pop", 0.9, ladder(n))
-		if n >= #LADDER then
+		local cap = basketSize()
+		local step = if cap > 1 then 1 + math.floor((n - 1) * 10 / (cap - 1)) else 1
+		sound("Pop", 0.9, ladder(step))
+		if n >= cap then
 			sound("Tink", 0.6, 1.2)
 		end
 		if how == "air" then
@@ -805,6 +828,7 @@ local bigBeam: BasePart? = nil
 local bigLabel: TextLabel? = nil
 local bigBase: Vector3? = nil
 local bigLanded = false
+local bigStage = 0
 local lastBounce = 0
 local function clearBig()
 	if bigModel then
@@ -815,6 +839,7 @@ local function clearBig()
 	end
 	bigModel, bigBeam, bigLabel, bigBase = nil, nil, nil, nil
 	bigLanded = false
+	bigStage = 0
 end
 local function refreshBig()
 	local pos = workspace:GetAttribute("BigEgg") :: Vector3?
@@ -843,7 +868,7 @@ local function refreshBig()
 		duck(3)
 	end
 	if bigLabel then
-		bigLabel.Text = "👣 " .. tostring(workspace:GetAttribute("BigEggStomps") or 0) .. "   👥 " .. tostring(workspace:GetAttribute("BigEggPlayers") or 0)
+		bigLabel.Text = "👣 " .. tostring(workspace:GetAttribute("BigEggStomps") or 0) .. "/" .. tostring(workspace:GetAttribute("BigEggGoal") or 12) .. "   👥 " .. tostring(workspace:GetAttribute("BigEggPlayers") or 0)
 	end
 end
 for _, a in { "BigEgg", "BigEggStomps", "BigEggPlayers" } do
@@ -921,7 +946,7 @@ refreshWeather()
 local reveal: (id: string, mutation: number, rarity: number) -> ()
 -- Confetti and animal pops
 local CONFETTI = { Color3.fromRGB(255, 90, 120), Color3.fromRGB(255, 210, 60), Color3.fromRGB(90, 200, 255), Color3.fromRGB(130, 230, 110), Color3.fromRGB(200, 120, 255) }
-local function confetti(at: Vector3, count: number)
+confetti = function(at: Vector3, count: number)
 	local holder = new("Part", { Size = Vector3.one, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CFrame = CFrame.new(at), Parent = fx })
 	for i, c in CONFETTI do
 		local pe = new("ParticleEmitter", { Color = ColorSequence.new(c), Size = NumberSequence.new(0.5), Lifetime = NumberRange.new(1, 1.8), Speed = NumberRange.new(16, 28), SpreadAngle = Vector2.new(60, 60), Acceleration = Vector3.new(0, -30, 0), RotSpeed = NumberRange.new(-200, 200), Rotation = NumberRange.new(0, 360), Rate = 0, EmissionDirection = Enum.NormalId.Top, Parent = holder })
@@ -977,7 +1002,11 @@ local function hatchFx(plotIndex: number, id: string, mutation: number, level: n
 	local tier = math.clamp(rarity + (if mutation > 0 then 1 else 0), 1, 5)
 	sound("Crack", if mine then 1 else 0.5, 1, floor, 120)
 	task.delay(0.15, function()
-		sound("Hatch" .. tier, if mine then 0.9 else 0.4, 1, if mine then nil else floor, 140)
+		local clip = "Hatch" .. tier
+		if tier == 1 then
+			clip = ({ "Hatch1", "Hatch1b", "Hatch1c" })[math.random(1, 3)]
+		end
+		sound(clip, if mine then 0.9 else 0.4, 1, if mine then nil else floor, 140)
 	end)
 	task.delay(if tier >= 3 then 0.9 else 0.6, function()
 		sound(a and a.voice or "V_Chick", if mine then 1 else 0.6, 1, floor, 120)
@@ -1034,7 +1063,11 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 	elseif kind == "hatch" then
 		hatchFx(a, b, c, d, e)
 	elseif kind == "shower" then
-		sound("Shower", 0.9)
+		if a >= 25 then
+			sound("Shower", 0.9)
+		else
+			sound("Coin", 0.8, 0.95 + math.random() * 0.1)
+		end
 		local plot = myPlot()
 		if plot then
 			local at = (plotCf(plot) * CFrame.new(Config.Spots.pot)).Position
@@ -1062,7 +1095,7 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 	elseif kind == "gate" then
 		sound("Gate", 1)
 		duck(2.5)
-		toast("🔓", Config.Rings[a].name, Config.Rings[a].ground, 4)
+		toast("🔓", Config.Rings[a].name, Config.Rings[a].accent, 4)
 		gateHint = { ring = a, untilT = os.clock() + 30 }
 	elseif kind == "rare" then
 		sound("Star", if a == player.UserId then 0.9 else 0.5)
@@ -1074,6 +1107,18 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 		TweenService:Create(cc, TweenInfo.new(1.5), { Brightness = 0, TintColor = Color3.new(1, 1, 1) }):Play()
 	elseif kind == "stomp" then
 		sound("Boing", if a == player.UserId then 0.9 else 0.5, ladder(((b - 1) % 11) + 1), if bigModel then bigModel.PrimaryPart else nil, 200)
+		-- Cracks grow at a quarter, a half and three quarters of the goal
+		local goal = (workspace:GetAttribute("BigEggGoal") :: number?) or 12
+		local stage = math.floor(b / goal * 4)
+		if bigModel and bigBase and stage > bigStage and stage < 4 then
+			bigStage = stage
+			sound("Crack", 1, 0.8 + stage * 0.15, bigModel.PrimaryPart, 200)
+			for k = 1, 3 do
+				local ang = (stage * 3 + k) * 0.9
+				local crack = new("Part", { Name = "BigCrack", Size = Vector3.new(3.5, 0.5, 0.5), Color = Color3.fromRGB(70, 40, 80), Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Parent = bigModel })
+				crack.CFrame = CFrame.new(bigBase + Vector3.new(math.cos(ang) * 6.9, 7 + stage * 2 + k, math.sin(ang) * 6.9)) * CFrame.Angles(0, -ang + math.pi / 2, math.rad(if k % 2 == 0 then 35 else -35))
+			end
+		end
 		if bigModel then
 			local m = bigModel
 			local base = bigBase or m:GetPivot().Position
@@ -1121,11 +1166,27 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 end)
 
 -- Buttons
+-- The same little bucket of tap power as the server, so the button can show when to wait
+local tapPower = Config.TapBucket
+local tapAt = os.clock()
+local lastTapPress = 0
 local function tapEgg()
-	event:FireServer("tap")
-	sound("Tink", 0.8, 0.9 + math.random() * 0.3)
+	local t = os.clock()
+	if t - lastTapPress < Config.TapCooldown then
+		return
+	end
+	lastTapPress = t
+	tapPower = math.min(Config.TapBucket, tapPower + (t - tapAt) * Config.TapPerSecond)
+	tapAt = t
 	tapScale.Scale = 0.85
 	TweenService:Create(tapScale, TweenInfo.new(0.15, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	if tapPower < 1 / Config.TapsToHatch then
+		sound("Tok", 0.5, 0.8)
+		return
+	end
+	tapPower -= 1 / Config.TapsToHatch
+	event:FireServer("tap")
+	sound("Tok", 0.7, 1)
 end
 tapButton.Activated:Connect(tapEgg)
 
@@ -1139,7 +1200,7 @@ local function flyHome()
 	flying = true
 	local from = root.Position
 	local cf = plotCf(plot)
-	local to = (cf * CFrame.new(Config.Spots.spawn + Vector3.new(0, 3, 0))).Position
+	local to = (cf * CFrame.new(Config.Spots.nest + Vector3.new(0, 3, 4))).Position
 	local look = (cf * CFrame.new(Config.Spots.nest)).Position
 	sound("Boing", 1)
 	sound("Whoosh", 0.8)
@@ -1223,7 +1284,7 @@ fillBook = function()
 				end
 			end
 		end
-		local color = if secret then Color3.fromRGB(60, 50, 80) else Config.Rings[ri].egg[1]
+		local color = if secret then Color3.fromRGB(60, 50, 80) else Config.Rings[ri].accent
 		local b = new("TextButton", { Size = UDim2.fromOffset(if secret then 60 else 92, 46), BackgroundColor3 = color, Text = if secret then "🐈" else (if got == total then "👑" else "🥚") .. got .. "/" .. total, TextSize = 22, Font = FONT, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = ri, Parent = tabs })
 		corner(b, 16)
 		stroke(b, if ri == bookTab then 4 else 2, if ri == bookTab then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(40, 30, 60))
@@ -1317,7 +1378,7 @@ local function guideTarget(): Vector3?
 			return (cf * CFrame.new(Config.Spots.nest)).Position
 		end
 		if nestText ~= "[]" then
-			return nil
+			return (cf * CFrame.new(Config.Spots.nest)).Position
 		end
 		local root = myRoot()
 		local best, bestD = nil, math.huge
@@ -1373,7 +1434,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 				e.landed = true
 				e.shadow.Size = Vector3.new(0.1, 2.6, 2.6)
 				if root and (flat(ground) - flat(root.Position)).Magnitude < 90 then
-					sound("Drop", 0.35, 1.3, e.model.PrimaryPart, 60)
+					sound("Land", 0.6, 0.9 + math.random() * 0.2, e.model.PrimaryPart, 60)
 				end
 			end
 			local wob = math.sin(clock * 5 + d.id) * 0.12
@@ -1420,6 +1481,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 			local d = (flat(root.Position) - flat(bigBase)).Magnitude
 			if d < 7.5 and root.Position.Y < bigBase.Y + 9 and clock - lastBounce > 0.35 then
 				lastBounce = clock
+				event:FireServer("bounce")
 				local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 				if humanoid then
 					humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
@@ -1500,15 +1562,19 @@ RunService.RenderStepped:Connect(function(dt: number)
 						local walking = move.Magnitude > 0
 						for _, mv in a.moving do
 							local angle = 0
+							local size = mv.part.Size
 							if mv.kind == "flap" then
 								angle = math.sin(a.phase * 8) * 0.35 * mv.side
-								mv.part.CFrame = cf * mv.offset * CFrame.Angles(0, 0, angle)
+								local joint = CFrame.new(0, size.Y / 2, 0)
+								mv.part.CFrame = cf * mv.offset * joint * CFrame.Angles(0, 0, angle) * joint:Inverse()
 							elseif mv.kind == "swing" then
 								angle = if walking then math.sin(a.phase * 12) * 0.35 * mv.side else 0
-								mv.part.CFrame = cf * mv.offset * CFrame.Angles(angle, 0, 0)
+								local joint = CFrame.new(0, size.Y / 2, 0)
+								mv.part.CFrame = cf * mv.offset * joint * CFrame.Angles(angle, 0, 0) * joint:Inverse()
 							else
-								angle = math.sin(a.phase * 6) * 0.5
-								mv.part.CFrame = cf * mv.offset * CFrame.Angles(0, angle, 0)
+								angle = math.sin(a.phase * 6) * 0.35
+								local joint = CFrame.new(0, 0, -size.Z / 2)
+								mv.part.CFrame = cf * mv.offset * joint * CFrame.Angles(0, angle, 0) * joint:Inverse()
 							end
 						end
 					end
@@ -1532,8 +1598,16 @@ RunService.RenderStepped:Connect(function(dt: number)
 		nearNest = (flat(nest) - flat(root.Position)).Magnitude < 15 and ((plot:GetAttribute("Nest") :: string?) or "[]") ~= "[]"
 	end
 	tapButton.Visible = nearNest
-	if nearNest then
+	if nearNest and plot then
 		tapButton.Rotation = math.sin(clock * 6) * 6
+		local progress = (plot:GetAttribute("NestProgress") :: number?) or 0
+		tapFillBar.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
+		if progress > lastProgress + 0.1 then
+			sound("Tink", 0.6, ladder(math.clamp(math.floor(progress * 5) + 1, 1, 6)))
+		end
+		lastProgress = progress
+		local ready = math.min(Config.TapBucket, tapPower + (os.clock() - tapAt) * Config.TapPerSecond) >= 1 / Config.TapsToHatch
+		tapButton.BackgroundColor3 = if ready then Color3.fromRGB(255, 230, 90) else Color3.fromRGB(200, 190, 150)
 		if clock - lastNear > 3 then
 			lastNear = clock
 		end
@@ -1570,18 +1644,41 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if wantParty ~= partyOn then
 		partyOn = wantParty
 		if party and partyOn then
-			party.TimePosition = 0
+			party.TimePosition = math.random(0, 3) * 8 * 4 * 60 / 132
 		end
 	end
 	-- Fade toward the music we want, lower while a big sound plays
-	local duckK = if clock < duckUntil then 0.4 else 1
-	if music then
-		local want = (if partyOn then 0 else MUSIC_VOL) * duckK
-		music.Volume += (want - music.Volume) * math.min(1, dt * 2)
+	local ducked = clock < duckUntil
+	local duckK = if ducked then 0.4 else 1
+	-- Which ring am I in? Its version of the song plays, from the same spot in the tune
+	local here = if root then flat(root.Position).Magnitude else 0
+	local ringNow = 1
+	for i, ring in Config.Rings do
+		if here >= ring.inner then
+			ringNow = i
+		end
+	end
+	if ringNow ~= ringPlaying and ringMusic[ringNow] then
+		local new = ringMusic[ringNow] :: Sound
+		local old = ringMusic[ringPlaying]
+		new.TimePosition = if old then old.TimePosition else 0
+		if not new.IsPlaying then
+			new:Play()
+		end
+		ringPlaying = ringNow
+		music = new
+	end
+	for i, track in ringMusic do
+		if track then
+			local want = (if partyOn or i ~= ringPlaying then 0 else MUSIC_VOL) * duckK
+			local rate = if want < track.Volume then (if ducked then 10 else 2) else 1.5
+			track.Volume += (want - track.Volume) * math.min(1, dt * rate)
+		end
 	end
 	if party then
 		local want = (if partyOn then PARTY_VOL else 0) * duckK
-		party.Volume += (want - party.Volume) * math.min(1, dt * 2)
+		local rate = if want < party.Volume then (if ducked then 10 else 2) else 1.5
+		party.Volume += (want - party.Volume) * math.min(1, dt * rate)
 	end
 	-- The guide arrow: the tutorial first, then whatever matters most right now
 	local target = guideTarget()
@@ -1611,7 +1708,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 				end
 			end
 			target = best
-		elseif carrying == 0 then
+		elseif carrying < basketSize() then
 			local best, bestD = nil, 160
 			for _, e in eggs do
 				local p = Vector3.new(e.data.x, e.data.y, e.data.z)
@@ -1652,6 +1749,25 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if padBar.Visible then
 		padIcon.Text = PAD_ICON[onPad :: string]
 		padFill.Size = UDim2.new(math.clamp((clock - padSince) / Config.PadHold, 0, 1), 0, 1, 0)
+	end
+end)
+
+-- Tablets have a bigger jump button somewhere else: keep Home above it and the tap button to its left
+task.spawn(function()
+	while true do
+		local playerGui = player:FindFirstChild("PlayerGui")
+		local touch = playerGui and playerGui:FindFirstChild("TouchGui")
+		local jump = touch and touch:FindFirstChild("JumpButton", true) :: GuiObject?
+		if touch and jump and jump.Visible and jump.AbsoluteSize.X > 0 then
+			local off = (touch :: any).AbsolutePosition - gui.AbsolutePosition
+			local p = jump.AbsolutePosition + off
+			local size = jump.AbsoluteSize
+			homeButton.AnchorPoint = Vector2.new(0, 1)
+			homeButton.Position = UDim2.fromOffset(p.X + (size.X - homeButton.AbsoluteSize.X) / 2, p.Y - 12)
+			tapButton.AnchorPoint = Vector2.new(1, 0.5)
+			tapButton.Position = UDim2.fromOffset(p.X - 12, p.Y + size.Y / 2)
+		end
+		task.wait(1)
 	end
 end)
 

@@ -69,19 +69,30 @@ def biquad_bp(x, f, q):
 VOWEL = {"a": (800, 1200, 2500), "e": (400, 2000, 2600), "i": (300, 2300, 3000), "o": (450, 800, 2500), "u": (325, 700, 2500), "m": (250, 1000, 2400)}
 
 
-def voice(f0, vowels, kind="saw", vib=0.0, vib_rate=6.0, q=12.0, shift=1.0):
+def voice(f0, vowels, kind="saw", vib=0.0, vib_rate=6.0, shift=1.0, q=12.0):
     """A cartoon voice: a buzzy source through three formants that move between vowels"""
     sec = len(f0) / SR
     tt = np.arange(len(f0)) / SR
     f = f0 * (1 + vib * np.sin(2 * np.pi * vib_rate * tt))
-    # Soften the buzz before the formants shape it
-    src = lowpass(lowpass(osc(f, kind), 3), 3)
+    # Soften the buzz before the formants shape it: a real 2.5 kHz low pass
+    src = osc(f, kind)
+    spec = np.fft.rfft(src)
+    fr = np.fft.rfftfreq(len(src), 1 / SR)
+    spec *= 1 / (1 + (fr / 2500) ** 4)
+    src = np.fft.irfft(spec, len(src))
     keys = np.linspace(0, len(f0) - 1, len(vowels))
     out = np.zeros(len(f0))
     for k in range(3):
         track = np.interp(np.arange(len(f0)), keys, [VOWEL[v][k] * shift for v in vowels])
         out += biquad_bp(src, track, q) * (1.0, 0.6, 0.3)[k]
     return out / max(1e-9, np.abs(out).max()) * min(1.0, sec * 40)
+
+
+def rise_fall(a, b, c, sec):
+    """Pitch that goes up from a to b, then down to c"""
+    n1 = int(sec * SR * 0.4)
+    n2 = int(sec * SR) - n1
+    return np.concatenate([a * (b / a) ** np.linspace(0, 1, n1), b * (c / b) ** np.linspace(0, 1, n2)])
 
 
 def noise(sec):
@@ -144,7 +155,11 @@ S = {}
 # Picking up an egg: a round bloop, the game raises its pitch for each egg on the stack
 S["Pop"] = env(osc(glide(380, 900, 0.09, 0.6)) * 0.9 + osc(glide(760, 1800, 0.09)) * 0.15, 0.002, 0.06)
 # Dropping eggs into the nest: soft thump and a bounce
-S["Drop"] = mix((0, env(osc(glide(700, 300, 0.07)) + 0.3 * osc(glide(1400, 600, 0.07)), 0.002, 0.03)), (0.0, decay(biquad_bp(noise(0.06), 1800, 3), 40) * 0.5))
+S["Drop"] = mix((0, env(osc(glide(760, 320, 0.12)) + 0.3 * osc(glide(1520, 640, 0.12)), 0.002, 0.05)), (0.0, decay(biquad_bp(noise(0.08), 1800, 3), 35) * 0.5))
+# A soft wooden tok when you press the tap button
+S["Tok"] = mix((0, decay(biquad_bp(noise(0.05), 1300, 6), 70)), (0, env(osc(glide(500, 380, 0.05), "tri"), 0.001, 0.03) * 0.6))
+# An egg lands on the ground: a little puff
+S["Land"] = mix((0, decay(biquad_bp(noise(0.12), 900, 2), 30) * 0.8), (0, env(osc(glide(420, 260, 0.1)), 0.002, 0.05) * 0.6))
 # A tap on the egg: a little glassy tink
 S["Tink"] = env(decay(osc(np.full(int(0.25 * SR), 2637.0)) + 0.4 * osc(np.full(int(0.25 * SR), 5274.0)) + 0.2 * osc(np.full(int(0.25 * SR), 3950.0)), 22), 0.001, 0.05)
 # The egg cracks open
@@ -165,12 +180,12 @@ S["Full"] = mix((0, decay(biquad_bp(noise(0.08), 900, 5), 35)), (0.05, env(osc(g
 # An egg nobody picked up goes poof
 S["Poof"] = env(biquad_bp(noise(0.3), glide(2500, 600, 0.3), 2) * np.exp(-np.arange(int(0.3 * SR)) / SR * 9), 0.01, 0.1)
 # A spring for the bounce pads and a whoosh through the air
-S["Boing"] = env(osc(glide(150, 600, 0.45, 0.5) * (1 + 0.25 * np.sin(2 * np.pi * 18 * t_(0.45)))), 0.004, 0.2)
+S["Boing"] = env(osc(glide(300, 800, 0.45, 0.5) * (1 + 0.25 * np.sin(2 * np.pi * 18 * t_(0.45)))), 0.004, 0.2)
 wh = noise(1.1)
 S["Whoosh"] = env(biquad_bp(wh, glide(300, 1600, 1.1, 0.8), 2.0) * np.sin(np.linspace(0, np.pi, len(wh))), 0.05, 0.3)
 # The big egg falls with a slide whistle, then lands
-S["Whistle"] = env(osc(glide(2400, 500, 2.2, 1.3)) * (1 + 0.04 * np.sin(2 * np.pi * 7 * t_(2.2))), 0.05, 0.1) * 0.7
-S["Boom"] = decay(osc(glide(120, 40, 0.9)), 4) + decay(lowpass(noise(0.9), 30), 6) * 0.8 + decay(biquad_bp(noise(0.9), 600, 2), 9) * 0.6
+S["Whistle"] = env(osc(glide(2400, 500, 3.0, 1.3)) * (1 + 0.04 * np.sin(2 * np.pi * 7 * t_(3.0))), 0.05, 0.1) * 0.7
+S["Boom"] = np.tanh(2.5 * (decay(osc(glide(120, 40, 0.9)), 4) + decay(lowpass(noise(0.9), 30), 6) * 0.8)) + decay(biquad_bp(noise(0.9), 600, 2), 9) * 0.6 + decay(biquad_bp(noise(0.9), 2000, 3), 25) * 0.5
 # A runaway egg hops and squeaks
 S["Hop"] = env(osc(glide(500, 1400, 0.08)) , 0.002, 0.03) * 0.8
 S["Squeak"] = env(osc(glide(1400, 2200, 0.12) * (1 + 0.1 * np.sin(2 * np.pi * 30 * t_(0.12)))), 0.002, 0.04)
@@ -184,14 +199,17 @@ for i in range(70):
     rain = mix((0, rain), (rng.random() * 2.4, d))[: len(rain)]
 S["Rain"] = env(rain, 0.4, 0.8)
 
-# Jingles from the soundfont
-S["Gate"] = jingle("gate", 140, [("glock", arp("glock", ["C5", "E5", "G5", "C6", "E6"], 0.25)), ("strings", [(0, 1.8, n("C4"), 80), (0, 1.8, n("G4"), 70), (0, 1.8, n("E5"), 70)], 90)])
+# Jingles from the soundfont. HOOK is the start of the island tune
+HOOK = ["C5", "A4", "C5", "F5"]
+S["Gate"] = jingle("gate", 140, [("glock", arp("glock", HOOK + ["A5", "C6", "F6"], 0.2)), ("strings", [(0, 1.8, n("F3"), 80), (0, 1.8, n("C4"), 70), (0, 1.8, n("A4"), 70)], 90)])
 S["Buy"] = jingle("buy", 150, [("xylo", arp("xylo", ["G5", "C6", "E6", "G6"], 0.18)), ("drums", [(0, .2, 54, 90), (0.7, .2, 81, 100)])])
-S["Hatch1"] = jingle("h1", 150, [("marimba", arp("marimba", ["C5", "E5", "G5", "C6"], 0.2))])
-S["Hatch2"] = jingle("h2", 150, [("vibes", arp("vibes", ["C5", "E5", "G5", "C6", "E6"], 0.18)), ("pizz", arp("pizz", ["C4", "G4", "C5"], 0.36))])
-S["Hatch3"] = jingle("h3", 140, [("celesta", arp("celesta", ["G4", "C5", "E5", "G5", "C6", "E6", "G6"], 0.15)), ("strings", [(0, 2.2, n(x), 84) for x in ("C4", "E4", "G4", "C5")], 100), ("drums", [(0, 1, 49, 70)])])
-S["Hatch4"] = jingle("h4", 132, [("trumpet", arp("trumpet", ["G4", "C5", "E5"], 0.33) + [(1.0, 1.6, n("G5"), 110)]), ("brass", [(1.0, 1.6, n(x), 100) for x in ("C4", "E4", "G4")], 96), ("glock", arp("glock", ["C6", "E6", "G6", "C7"], 0.12, start=1.0)), ("drums", [(1.0, 1, 49, 100), (0, .3, 38, 80), (.33, .3, 38, 85), (.66, .3, 38, 90)])])
-S["Hatch5"] = jingle("h5", 120, [("choir", [(0, 3, n(x), 96) for x in ("C4", "G4", "C5", "E5")], 100), ("celesta", arp("celesta", ["C5", "D5", "E5", "G5", "A5", "C6", "D6", "E6", "G6", "A6", "C7"], 0.12)), ("bells", [(1.4, 2, n("C6"), 100), (1.4, 2, n("G6"), 90)]), ("drums", [(0, 1, 49, 110), (1.4, 1, 49, 100), (0, 1, 84, 90)])])
+S["Hatch1"] = jingle("h1", 150, [("marimba", arp("marimba", HOOK, 0.2))])
+S["Hatch1b"] = jingle("h1b", 150, [("xylo", arp("xylo", ["F5", "A5", "C6", "F6"], 0.18))])
+S["Hatch1c"] = jingle("h1c", 150, [("vibes", arp("vibes", ["A4", "C5", "F5", "A5"], 0.2))])
+S["Hatch2"] = jingle("h2", 150, [("vibes", arp("vibes", HOOK + ["G5", "A5"], 0.18)), ("pizz", arp("pizz", ["F3", "C4", "F4"], 0.36))])
+S["Hatch3"] = jingle("h3", 140, [("celesta", arp("celesta", HOOK + ["A5", "C6", "F6"], 0.15)), ("strings", [(0, 2.2, n(x), 84) for x in ("F3", "A3", "C4", "F4")], 100), ("drums", [(0, 1, 49, 70)])])
+S["Hatch4"] = jingle("h4", 132, [("trumpet", arp("trumpet", HOOK, 0.25) + [(1.0, 1.6, n("A5"), 110)]), ("brass", [(1.0, 1.6, n(x), 100) for x in ("F3", "A3", "C4")], 96), ("glock", arp("glock", ["F6", "A6", "C7", "F7"], 0.12, start=1.0)), ("drums", [(1.0, 1, 49, 100), (0, .25, 38, 80), (.25, .25, 38, 85), (.5, .25, 38, 90), (.75, .25, 38, 95)])])
+S["Hatch5"] = jingle("h5", 120, [("choir", [(0, 3, n(x), 96) for x in ("F3", "C4", "F4", "A4")], 100), ("celesta", arp("celesta", HOOK + ["G5", "A5", "C6", "D6", "F6", "A6", "C7"], 0.12)), ("bells", [(1.4, 2, n("F6"), 100), (1.4, 2, n("C6"), 90)]), ("drums", [(0, 1, 49, 110), (1.4, 1, 49, 100), (0, 1, 84, 90)])])
 S["BigEgg"] = jingle("big", 140, [("brass", [(0, .3, n("G4"), 100), (.33, .3, n("G4"), 100), (.66, .3, n("G4"), 100), (1, 1.5, n("C5"), 115)], 110), ("trumpet", [(1, 1.5, n("E5"), 110), (1, 1.5, n("G5"), 105)]), ("drums", [(i * 0.083, .1, 38, 50 + i * 5) for i in range(12)] + [(1, 1, 49, 110), (1, .4, 36, 120)])])
 S["Party"] = jingle("party", 130, [("steeldrum", arp("steeldrum", ["C5", "E5", "G5", "C6", "G5", "C6"], 0.2)), ("drums", [(0, 1, 49, 100), (0, .2, 36, 110), (.4, .2, 38, 90), (.8, .2, 36, 100)])])
 S["Sun"] = jingle("sun", 120, [("vibes", arp("vibes", ["C5", "G5", "E6", "G6"], 0.3)), ("warmpad", [(0, 2.5, n(x), 90) for x in ("C4", "G4", "E5")], 90)])
@@ -200,33 +218,33 @@ S["Mushroom"] = jingle("mush", 120, [("tuba", [(0, .4, n("C2"), 110), (.5, .4, n
 S["Rainbow"] = jingle("rainbow", 130, [("glock", arp("glock", ["C5", "D5", "E5", "G5", "A5", "C6", "D6", "E6", "G6", "A6", "C7"], 0.09)), ("ooh", [(0, 2.4, n(x), 90) for x in ("C4", "E4", "A4")], 90)])
 S["Gift"] = jingle("gift", 120, [("musicbox", arp("musicbox", ["C6", "E6", "G6", "C7", "G6", "E6", "C7"], 0.18))])
 S["Sparkle"] = jingle("sparkle", 160, [("glock", arp("glock", ["E6", "G6", "B6", "E7"], 0.1)), ("celesta", arp("celesta", ["E5", "B5", "E6"], 0.16))])
-S["Star"] = jingle("star", 120, [("choir", [(0, 3.4, n(x), 100) for x in ("F3", "C4", "A4", "C5", "F5")], 110), ("bells", arp("bells", ["F5", "A5", "C6", "F6"], 0.5)), ("drums", [(0, 1, 49, 110), (2, 1, 49, 100)])])
+S["Star"] = jingle("star", 120, [("choir", [(0, 3.4, n(x), 100) for x in ("F3", "C4", "A4", "C5", "F5")], 110), ("bells", arp("bells", HOOK, 0.4)), ("drums", [(0, 1, 49, 110), (2, 1, 49, 100)])])
 
 # Animal voices, each one short and cute
 V = {}
 V["Chick"] = mix((0, env(osc(glide(3000, 4200, 0.09, 0.5)), 0.003, 0.03)), (0.14, env(osc(glide(3200, 4400, 0.08, 0.5)), 0.003, 0.03)))
 sniff = lambda: decay(biquad_bp(noise(0.06), 3000, 2), 30) * 0.4
 V["Bunny"] = mix((0, sniff()), (0.09, sniff()), (0.2, env(osc(glide(1800, 2600, 0.12) * (1 + 0.05 * np.sin(2 * np.pi * 25 * t_(0.12)))), 0.003, 0.05) * 0.7))
-oink = lambda: env(voice(glide(260, 200, 0.16), ["o", "u"], "pulse", q=6), 0.005, 0.05)
+oink = lambda: env(voice(rise_fall(520, 650, 470, 0.16), ["o", "u"], "pulse", shift=1.4), 0.005, 0.05)
 V["Piglet"] = mix((0, oink()), (0.2, oink()))
-V["Lamb"] = env(voice(glide(520, 470, 0.6), ["e", "a", "a"], "saw", vib=0.06, vib_rate=7, shift=1.3), 0.02, 0.15)
+V["Lamb"] = env(voice(rise_fall(560, 700, 520, 0.6), ["e", "a", "a"], "saw", vib=0.06, vib_rate=7, shift=1.4), 0.02, 0.15)
 clack = lambda: decay(biquad_bp(noise(0.03), 2500, 4), 80)
 V["Crab"] = mix(*[(i * 0.07, clack()) for i in range(5)])
-V["Turtle"] = mix((0, env(osc(glide(300, 420, 0.18), "tri"), 0.01, 0.06)), (0.22, env(osc(glide(320, 460, 0.2), "tri"), 0.01, 0.08)))
-arf = lambda: env(voice(glide(380, 300, 0.13), ["a", "o"], "saw", q=7, shift=1.1), 0.005, 0.05)
+V["Turtle"] = mix((0, env(osc(glide(560, 730, 0.18), "tri"), 0.01, 0.06)), (0.22, env(osc(glide(600, 780, 0.2), "tri"), 0.01, 0.08)))
+arf = lambda: env(voice(rise_fall(560, 680, 520, 0.13), ["a", "o"], "saw", shift=1.4), 0.005, 0.05)
 V["Seal"] = mix((0, arf()), (0.2, arf()))
-V["Flamingo"] = mix((0, env(voice(glide(700, 650, 0.18), ["e", "a"], "pulse", q=9, shift=1.2), 0.005, 0.05)), (0.24, env(voice(glide(720, 640, 0.2), ["e", "a"], "pulse", q=9, shift=1.2), 0.005, 0.06)))
-V["Penguin"] = env(voice(glide(620, 820, 0.25) * (1 + 0.08 * np.sin(2 * np.pi * 14 * t_(0.25))), ["a", "e", "a"], "saw", q=8, shift=1.2), 0.005, 0.08)
-V["PolarCub"] = env(voice(glide(300, 230, 0.45), ["a", "o", "u"], "saw", vib=0.04, vib_rate=6), 0.03, 0.15)
-yip = lambda: env(voice(glide(900, 1300, 0.08), ["i", "e"], "saw", q=8, shift=1.4), 0.003, 0.03)
+V["Flamingo"] = mix((0, env(voice(glide(700, 650, 0.18), ["e", "a"], "pulse", shift=1.2), 0.005, 0.05)), (0.24, env(voice(glide(720, 640, 0.2), ["e", "a"], "pulse", shift=1.2), 0.005, 0.06)))
+V["Penguin"] = env(voice(rise_fall(650, 820, 600, 0.25) * (1 + 0.08 * np.sin(2 * np.pi * 14 * t_(0.25))), ["a", "e", "a"], "saw", shift=1.4), 0.005, 0.08)
+V["PolarCub"] = env(voice(rise_fall(500, 600, 450, 0.45), ["a", "o", "u"], "saw", vib=0.04, vib_rate=6, shift=1.3), 0.03, 0.15)
+yip = lambda: env(voice(glide(900, 1300, 0.08), ["i", "e"], "saw", shift=1.4), 0.003, 0.03)
 V["Fox"] = mix((0, yip()), (0.12, yip()), (0.24, yip()))
-hoo = lambda: env(osc(glide(420, 390, 0.22)) + 0.3 * osc(glide(840, 780, 0.22)), 0.04, 0.1)
+hoo = lambda: env(osc(glide(700, 660, 0.22)) + 0.35 * osc(glide(1400, 1320, 0.22)) + 0.15 * osc(glide(2100, 1980, 0.22)), 0.04, 0.1)
 V["Owl"] = mix((0, hoo()), (0.3, hoo()))
 V["Parrot"] = mix((0, env(osc(glide(1500, 3000, 0.12)), 0.005, 0.03)), (0.2, env(osc(glide(2600, 900, 0.3)), 0.005, 0.08)))
-neigh = voice(glide(900, 600, 0.6) * (1 + 0.12 * np.sin(2 * np.pi * 16 * t_(0.6))), ["i", "e", "a"], "saw", q=8, shift=1.3)
+neigh = voice(glide(900, 600, 0.6) * (1 + 0.12 * np.sin(2 * np.pi * 16 * t_(0.6))), ["i", "e", "a"], "saw", shift=1.3)
 V["Unicorn"] = mix((0, env(neigh, 0.02, 0.2)), (0.1, S["Rainbow"][: int(0.9 * SR)] * 0.5))
 V["Dragon"] = mix((0, env(voice(glide(480, 560, 0.45) * (1 + 0.06 * np.sin(2 * np.pi * 9 * t_(0.45))), ["a", "a", "o"], "saw", shift=1.2), 0.02, 0.15)), (0.08, decay(biquad_bp(noise(0.4), 1500, 1.5), 7) * 0.2))
-V["CloudSheep"] = reverb(env(voice(glide(600, 560, 0.5), ["e", "a"], "tri", vib=0.05, q=8, shift=1.4), 0.03, 0.2), 0.45, 1.0)
+V["CloudSheep"] = reverb(env(voice(rise_fall(620, 760, 580, 0.5), ["e", "a"], "tri", vib=0.05, shift=1.4), 0.03, 0.2), 0.45, 1.0)
 # Pianka's real meow from the first game
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(ROOT, "..", "sounds", "PiankaSounds.mp3"), "-ss", "3.75", "-t", "2.05", "-ac", "1", "-ar", str(SR), os.path.join(TMP, "mew.wav")], check=True)
 V["Pianka"] = read_wav(os.path.join(TMP, "mew.wav"))
@@ -246,7 +264,7 @@ def level(x, target_db=-16.0):
     return np.tanh(y * 1.1) / np.tanh(1.1)
 
 
-LOUDER = {"V_Crab": 4, "Pop": 3, "Click": 3, "Tink": 2, "Coin": 2, "Hop": 2}
+LOUDER = {"V_Crab": 4, "Pop": 3, "Click": 3, "Tink": -2, "Coin": 2, "Hop": 2, "Drop": 5, "Hatch1": 3, "Hatch1b": 3, "Hatch1c": 3, "Hatch2": 3, "Hatch3": 3, "Hatch4": 3, "Hatch5": 3, "Tok": -4, "Land": -3}
 QUIETER = {"Whistle": -4, "Rain": -6, "Boom": -2}
 for name, x in list(S.items()) + [("V_" + k, v) for k, v in V.items()]:
     x = level(x, -16.0 + LOUDER.get(name, 0) + QUIETER.get(name, 0))

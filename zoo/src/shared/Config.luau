@@ -5,63 +5,70 @@ Config.GameName = "Catch an Egg!"
 
 -- Sounds, set by CI when uploaded
 Config.Sounds = {
-	SfxId = 117929863939735,
-	MusicId = 111411134718428,
-	PartyId = 92145547676000,
+	SfxId = 0,
+	MusicId = 0,
+	PartyId = 0,
+	BeachId = 0,
+	SnowId = 0,
+	CandyId = 0,
 }
 
 Config.Sfx = {
 	Pop = { 0.0, 0.09 },
-	Drop = { 0.34, 0.07 },
-	Tink = { 0.66, 0.25 },
-	Crack = { 1.16, 0.18 },
-	Coin = { 1.59, 0.47 },
-	Shower = { 2.31, 1.029 },
-	Nope = { 3.589, 0.32 },
-	Full = { 4.159, 0.3 },
-	Poof = { 4.709, 0.3 },
-	Boing = { 5.259, 0.45 },
-	Whoosh = { 5.959, 1.1 },
-	Whistle = { 7.309, 2.2 },
-	Boom = { 9.759, 0.9 },
-	Hop = { 10.909, 0.08 },
-	Squeak = { 11.239, 0.12 },
-	Heart = { 11.609, 0.1 },
-	Click = { 11.959, 0.05 },
-	Rain = { 12.259, 2.5 },
-	Gate = { 15.009, 1.996 },
-	Buy = { 17.255, 1.24 },
-	Hatch1 = { 18.745, 0.974 },
-	Hatch2 = { 19.97, 1.164 },
-	Hatch3 = { 21.384, 2.655 },
-	Hatch4 = { 24.29, 3.371 },
-	Hatch5 = { 27.911, 4.066 },
-	BigEgg = { 32.227, 3.518 },
-	Party = { 35.995, 3.088 },
-	Sun = { 39.333, 2.294 },
-	Snow = { 41.877, 2.016 },
-	Mushroom = { 44.143, 1.465 },
-	Rainbow = { 45.857, 2.381 },
-	Gift = { 48.488, 1.184 },
-	Sparkle = { 49.922, 1.904 },
-	Star = { 52.076, 4.11 },
-	V_Chick = { 56.436, 0.22 },
-	V_Bunny = { 56.906, 0.32 },
-	V_Piglet = { 57.476, 0.36 },
-	V_Lamb = { 58.086, 0.6 },
-	V_Crab = { 58.936, 0.31 },
-	V_Turtle = { 59.496, 0.42 },
-	V_Seal = { 60.166, 0.33 },
-	V_Flamingo = { 60.746, 0.44 },
-	V_Penguin = { 61.436, 0.25 },
-	V_PolarCub = { 61.936, 0.45 },
-	V_Fox = { 62.636, 0.32 },
-	V_Owl = { 63.206, 0.52 },
-	V_Parrot = { 63.976, 0.5 },
-	V_Unicorn = { 64.726, 1.0 },
-	V_Dragon = { 65.976, 0.48 },
-	V_CloudSheep = { 66.706, 1.5 },
-	V_Pianka = { 68.456, 2.05 },
+	Drop = { 0.34, 0.12 },
+	Tok = { 0.71, 0.05 },
+	Land = { 1.01, 0.12 },
+	Tink = { 1.38, 0.25 },
+	Crack = { 1.88, 0.18 },
+	Coin = { 2.31, 0.47 },
+	Shower = { 3.03, 1.033 },
+	Nope = { 4.313, 0.32 },
+	Full = { 4.883, 0.3 },
+	Poof = { 5.433, 0.3 },
+	Boing = { 5.983, 0.45 },
+	Whoosh = { 6.683, 1.1 },
+	Whistle = { 8.033, 3.0 },
+	Boom = { 11.283, 0.9 },
+	Hop = { 12.433, 0.08 },
+	Squeak = { 12.763, 0.12 },
+	Heart = { 13.133, 0.1 },
+	Click = { 13.483, 0.05 },
+	Rain = { 13.783, 2.5 },
+	Gate = { 16.533, 2.072 },
+	Buy = { 18.855, 1.24 },
+	Hatch1 = { 20.345, 0.912 },
+	Hatch1b = { 21.507, 0.675 },
+	Hatch1c = { 22.433, 0.845 },
+	Hatch2 = { 23.528, 1.209 },
+	Hatch3 = { 24.987, 2.655 },
+	Hatch4 = { 27.892, 3.426 },
+	Hatch5 = { 31.568, 4.098 },
+	BigEgg = { 35.916, 3.518 },
+	Party = { 39.684, 3.088 },
+	Sun = { 43.022, 2.294 },
+	Snow = { 45.566, 2.016 },
+	Mushroom = { 47.831, 1.465 },
+	Rainbow = { 49.546, 2.381 },
+	Gift = { 52.176, 1.184 },
+	Sparkle = { 53.611, 1.904 },
+	Star = { 55.765, 4.391 },
+	V_Chick = { 60.406, 0.22 },
+	V_Bunny = { 60.876, 0.32 },
+	V_Piglet = { 61.446, 0.36 },
+	V_Lamb = { 62.056, 0.6 },
+	V_Crab = { 62.906, 0.31 },
+	V_Turtle = { 63.466, 0.42 },
+	V_Seal = { 64.136, 0.33 },
+	V_Flamingo = { 64.716, 0.44 },
+	V_Penguin = { 65.406, 0.25 },
+	V_PolarCub = { 65.906, 0.45 },
+	V_Fox = { 66.606, 0.32 },
+	V_Owl = { 67.176, 0.52 },
+	V_Parrot = { 67.946, 0.5 },
+	V_Unicorn = { 68.696, 1.0 },
+	V_Dragon = { 69.946, 0.48 },
+	V_CloudSheep = { 70.676, 1.5 },
+	V_Pianka = { 72.426, 2.05 },
 }
 
 -- The island: zoos around the hub, then rings. Radii in studs from the center
@@ -71,12 +78,12 @@ Config.HomeRadius = 132
 Config.PlotSize = 44
 Config.MaxPlayers = 8
 
-export type Ring = { name: string, inner: number, outer: number, ground: Color3, gate: number, income: number, egg: { Color3 } }
+export type Ring = { name: string, inner: number, outer: number, ground: Color3, accent: Color3, gate: number, income: number, egg: { Color3 } }
 Config.Rings = {
-	{ name = "Meadow", inner = 132, outer = 240, ground = Color3.fromRGB(120, 200, 90), gate = 0, income = 1, egg = { Color3.fromRGB(255, 252, 240), Color3.fromRGB(255, 150, 60) } },
-	{ name = "Beach", inner = 240, outer = 340, ground = Color3.fromRGB(242, 220, 160), gate = 8, income = 5, egg = { Color3.fromRGB(255, 120, 90), Color3.fromRGB(255, 240, 200) } },
-	{ name = "Snow", inner = 340, outer = 440, ground = Color3.fromRGB(235, 245, 255), gate = 25, income = 22, egg = { Color3.fromRGB(150, 110, 255), Color3.fromRGB(230, 220, 255) } },
-	{ name = "Candy", inner = 440, outer = 540, ground = Color3.fromRGB(255, 190, 220), gate = 60, income = 90, egg = { Color3.fromRGB(90, 230, 180), Color3.fromRGB(255, 255, 255) } },
+	{ name = "Meadow", inner = 132, outer = 240, ground = Color3.fromRGB(120, 200, 90), accent = Color3.fromRGB(255, 150, 60), gate = 0, income = 1, egg = { Color3.fromRGB(255, 252, 240), Color3.fromRGB(255, 150, 60) } },
+	{ name = "Beach", inner = 240, outer = 340, ground = Color3.fromRGB(242, 220, 160), accent = Color3.fromRGB(255, 190, 60), gate = 8, income = 5, egg = { Color3.fromRGB(255, 120, 90), Color3.fromRGB(255, 240, 200) } },
+	{ name = "Snow", inner = 340, outer = 440, ground = Color3.fromRGB(225, 238, 252), accent = Color3.fromRGB(70, 200, 255), gate = 25, income = 22, egg = { Color3.fromRGB(150, 110, 255), Color3.fromRGB(230, 220, 255) } },
+	{ name = "Candy", inner = 440, outer = 540, ground = Color3.fromRGB(255, 190, 220), accent = Color3.fromRGB(255, 90, 170), gate = 60, income = 90, egg = { Color3.fromRGB(90, 230, 180), Color3.fromRGB(255, 255, 255) } },
 } :: { Ring }
 
 -- Rarity: color and how much an animal earns. Odds per ring egg
@@ -179,6 +186,9 @@ Config.Show = {
 }
 Config.BigEggTime = 40
 Config.BigEggStompGap = 0.6
+-- Bounces to crack the Big Egg: more players need a few more, and get a better prize
+Config.BigEggGoal = 12
+Config.BigEggGoalPerPlayer = 4
 Config.PiankaTime = 45
 Config.RunawayEvery = 90
 Config.RunawayTime = 25

@@ -45,6 +45,40 @@
         ],
         "EnvironmentDiffuseScale": 0.6,
         "EnvironmentSpecularScale": 0.4
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.3,
+          "Offset": 0.2,
+          "Color": [
+            0.784,
+            0.882,
+            1.0
+          ],
+          "Decay": [
+            0.6,
+            0.75,
+            0.9
+          ],
+          "Haze": 1.2,
+          "Glare": 0.2
+        }
+      },
+      "Color": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": 0.15,
+          "Contrast": 0.06
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.35,
+          "Threshold": 1.5,
+          "Size": 24
+        }
       }
     },
     "Players": {

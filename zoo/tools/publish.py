@@ -18,6 +18,9 @@ roblox.AUDIO = [
     ("SfxId", os.path.join(ROOT, "sounds", "ZooSfx.mp3"), "Catch an Egg sounds"),
     ("MusicId", os.path.join(ROOT, "music", "ZooIsland.mp3"), "Catch an Egg island music"),
     ("PartyId", os.path.join(ROOT, "music", "ZooParty.mp3"), "Catch an Egg party music"),
+    ("BeachId", os.path.join(ROOT, "music", "ZooBeach.mp3"), "Catch an Egg beach music"),
+    ("SnowId", os.path.join(ROOT, "music", "ZooSnow.mp3"), "Catch an Egg snow music"),
+    ("CandyId", os.path.join(ROOT, "music", "ZooCandy.mp3"), "Catch an Egg candy music"),
 ]
 PLACE_FILE = os.path.join(ROOT, "CatchAnEgg.rbxlx")
 with open(os.path.join(ROOT, "publish.json")) as f:

@@ -123,5 +123,5 @@ def loop_fold(wav, out_mp3, seconds):
         if ln.strip().startswith("I:") and "LUFS" in ln:
             lufs = float(ln.split()[1])
     gain = -16.0 - lufs
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.95:level=false", "-ar", "44100", "-b:a", "160k", out_mp3], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.95:level=false:latency=1", "-ar", "44100", "-b:a", "160k", out_mp3], check=True)
     os.remove(tmp)

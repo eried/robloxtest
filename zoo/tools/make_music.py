@@ -50,12 +50,13 @@ def voiced(root, kind, low=n("A3")):
     return notes
 
 
-def island():
-    # Bouncy, sunny, 112 bpm in F: marimba tune, pizzicato offbeats, plucky bass, shaker and claps
+def island(name="ZooIsland", lead_inst="marimba", flute_inst="recorder", xylo_inst="xylo", lead_vol=112):
+    # Bouncy, sunny, 112 bpm in F: marimba tune, pizzicato offbeats, plucky bass, shaker and claps.
+    # The rings play the same song with other instruments, so the music can switch in place
     s = Song(112)
-    lead = s.track("marimba", 112, pan=60, reverb=50)
-    flute = s.track("recorder", 84, pan=70, reverb=60)
-    xylo = s.track("xylo", 127, pan=80, reverb=50)
+    lead = s.track(lead_inst, lead_vol, pan=60, reverb=50)
+    flute = s.track(flute_inst, 84, pan=70, reverb=60)
+    xylo = s.track(xylo_inst, 127, pan=80, reverb=50)
     pizz = s.track("pizz", 80, pan=40, reverb=45)
     uke = s.track("nylon", 96, pan=90, reverb=40)
     bass = s.track("acbass", 104, pan=64, reverb=20)
@@ -140,8 +141,8 @@ def island():
         if bar % 8 == 7:
             for i, tom in enumerate((50, 47, 45)):
                 dr.append((t + 3 + i * .33, .2, tom, 70))
-    wav = s.render(os.path.join(TMP, "island.wav"), gain=0.6)
-    loop_fold(wav, os.path.join(OUT, "ZooIsland.mp3"), 160 * 60 / 112)
+    wav = s.render(os.path.join(TMP, name + ".wav"), gain=0.6)
+    loop_fold(wav, os.path.join(OUT, name + ".mp3"), 160 * 60 / 112)
 
 
 def party():
@@ -215,5 +216,8 @@ def party():
 
 if __name__ == "__main__":
     island()
+    island("ZooBeach", "steeldrum", "panflute", "marimba", 118)
+    island("ZooSnow", "celesta", "flute", "glock", 120)
+    island("ZooCandy", "kalimba", "ocarina", "musicbox", 124)
     party()
     print("music written to", OUT)

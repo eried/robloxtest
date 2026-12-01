@@ -7,6 +7,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Animals = require(Shared:WaitForChild("Animals"))
 
 local event = Instance.new("RemoteEvent")
 event.Name = "ZooEvent"
@@ -106,6 +107,17 @@ spawn.Neutral = true
 spawn.Duration = 0
 spawn.Parent = world
 
+-- A flower: a stem, five flat petals and a yellow middle
+local function flower(at: Vector3, color: Color3, parent: Instance, size: number)
+	local s = size
+	part({ Name = "Stem", Size = Vector3.new(0.2 * s, 1.2 * s, 0.2 * s), CFrame = CFrame.new(at - Vector3.new(0, 0.6 * s, 0)), Color = Color3.fromRGB(70, 160, 60), CanCollide = false, CastShadow = false, Parent = parent })
+	for k = 0, 4 do
+		local a = k / 5 * 2 * math.pi
+		part({ Name = "Petal", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2 * s, 0.8 * s, 0.8 * s), CFrame = CFrame.new(at + Vector3.new(math.cos(a) * 0.45 * s, 0, math.sin(a) * 0.45 * s)) * CFrame.Angles(0, 0, math.rad(90)), Color = color, CanCollide = false, CastShadow = false, Parent = parent })
+	end
+	part({ Name = "FlowerMiddle", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.5 * s, CFrame = CFrame.new(at + Vector3.new(0, 0.1 * s, 0)), Color = Color3.fromRGB(255, 220, 60), CanCollide = false, Parent = parent })
+end
+
 local PLOT_COLORS_HUB = {
 	Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(255, 220, 70), Color3.fromRGB(100, 210, 100),
 	Color3.fromRGB(70, 190, 230), Color3.fromRGB(90, 120, 255), Color3.fromRGB(180, 110, 255), Color3.fromRGB(255, 120, 200),
@@ -126,14 +138,13 @@ for i = 1, Config.MaxPlayers do
 	part({ Name = "Path", Size = Vector3.new(10, 0.2, (to - from).Magnitude), CFrame = CFrame.lookAt((from + to) / 2 + Vector3.new(0, GROUND_Y[1] + 0.12, 0), to + Vector3.new(0, GROUND_Y[1] + 0.12, 0)), Color = Color3.fromRGB(235, 215, 175), CanCollide = false })
 	local b = a + math.pi / Config.MaxPlayers
 	local bed = Vector3.new(math.cos(b), 0, math.sin(b)) * (Config.HubRadius + 9)
-	part({ Name = "FlowerBed", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 9, 9), CFrame = CFrame.new(bed + Vector3.new(0, GROUND_Y[1] + 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(130, 90, 60), CanCollide = false })
-	for k = 0, 5 do
-		local fa = k / 6 * 2 * math.pi
-		local fp = bed + Vector3.new(math.cos(fa) * 2.6, GROUND_Y[1] + 1.1, math.sin(fa) * 2.6)
-		local fl = part({ Name = "Flower", Size = Vector3.new(1.4, 1.2, 1.4), CFrame = CFrame.new(fp), Color = PLOT_COLORS_HUB[(i + k) % 8 + 1], CanCollide = false })
-		local fm = Instance.new("SpecialMesh")
-		fm.MeshType = Enum.MeshType.Sphere
-		fm.Parent = fl
+	local hedge = part({ Name = "Hedge", Size = Vector3.new(9, 2, 9), CFrame = CFrame.new(bed + Vector3.new(0, GROUND_Y[1] + 0.9, 0)), Color = Color3.fromRGB(90, 175, 75), Material = Enum.Material.Grass, CanCollide = false })
+	local hm = Instance.new("SpecialMesh")
+	hm.MeshType = Enum.MeshType.Sphere
+	hm.Parent = hedge
+	for k = 0, 4 do
+		local fa = k / 5 * 2 * math.pi
+		flower(bed + Vector3.new(math.cos(fa) * 2.4, GROUND_Y[1] + 1.6, math.sin(fa) * 2.4), PLOT_COLORS_HUB[(i + k) % 8 + 1], world, 1.2)
 	end
 end
 
@@ -150,7 +161,10 @@ local fenceStyle = {
 	{ Color3.fromRGB(255, 120, 170), Enum.Material.SmoothPlastic },
 }
 -- Each ring's accent color for its gate
-local ACCENT = { Color3.fromRGB(255, 150, 60), Color3.fromRGB(40, 175, 225), Color3.fromRGB(120, 110, 240), Color3.fromRGB(255, 90, 170) }
+local ACCENT = {}
+for i, ring in Config.Rings do
+	ACCENT[i] = ring.accent
+end
 local function angleGap(a: number, b: number): number
 	local d = (a - b) % (2 * math.pi)
 	return math.min(d, 2 * math.pi - d)
@@ -199,10 +213,10 @@ for i = 1, #Config.Rings - 1 do
 		gate:SetAttribute("Ring", i + 1)
 		gate:SetAttribute("Gate", g)
 		-- An egg of the next ring sits on top, so you know what is behind
-		local topEgg = part({ Name = "GateEgg", Size = Vector3.new(3.9, 5, 3.9), CFrame = cf * CFrame.new(0, FENCE_H / 2 + 6.7, 0), Color = Config.Rings[i + 1].egg[1], CanCollide = false, Parent = gates })
-		local em = Instance.new("SpecialMesh")
-		em.MeshType = Enum.MeshType.Sphere
-		em.Parent = topEgg
+		local topEgg = Animals.egg(i + 1, 0, 5.5)
+		topEgg.Name = "GateEgg"
+		topEgg:PivotTo(cf * CFrame.new(0, FENCE_H / 2 + 4.2, 0))
+		topEgg.Parent = gates
 		-- Bounce pad home, beside the gate on the far side
 		local tangent = Vector3.new(-dir.Z, 0, dir.X)
 		local padPos = at + dir * 8 + tangent * (GATE_WIDTH / 2 + 7)
@@ -226,7 +240,12 @@ local function blob(name: string, size: Vector3, cf: CFrame, color: Color3, pare
 	return p
 end
 local PROP: { (Vector3, Instance) -> number } = {
-	function(at, parent) -- Meadow: round trees and flowers
+	function(at, parent) -- Meadow: round trees and bushes
+		if propRng:NextNumber() < 0.35 then
+			blob("Bush", Vector3.new(6, 4, 6), CFrame.new(at + Vector3.new(0, 1.6, 0)), Color3.fromRGB(70, 170, 70), parent, Enum.Material.Grass)
+			blob("Bush", Vector3.new(4, 3, 4), CFrame.new(at + Vector3.new(2, 1.2, 1.5)), Color3.fromRGB(90, 190, 80), parent, Enum.Material.Grass)
+			return 3.2
+		end
 		local h = propRng:NextNumber(6, 9)
 		part({ Name = "Trunk", Size = Vector3.new(1.6, h, 1.6), CFrame = CFrame.new(at + Vector3.new(0, h / 2, 0)), Color = Color3.fromRGB(140, 95, 60), Material = Enum.Material.Wood, Parent = parent })
 		blob("Leaves", Vector3.new(9, 8, 9), CFrame.new(at + Vector3.new(0, h + 2.5, 0)), Color3.fromRGB(80, 180, 70), parent, Enum.Material.Grass)
@@ -245,7 +264,7 @@ local PROP: { (Vector3, Instance) -> number } = {
 		end
 		local colors = { Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 220, 80), Color3.fromRGB(80, 170, 255) }
 		part({ Name = "Pole", Size = Vector3.new(0.4, 7, 0.4), CFrame = CFrame.new(at + Vector3.new(0, 3.5, 0)), Color = Color3.fromRGB(240, 240, 240), Parent = parent })
-		blob("Umbrella", Vector3.new(10, 2.4, 10), CFrame.new(at + Vector3.new(0, 7, 0)), colors[propRng:NextInteger(1, 3)], parent)
+		blob("Umbrella", Vector3.new(9, 3.6, 9), CFrame.new(at + Vector3.new(0, 7.4, 0)), colors[propRng:NextInteger(1, 3)], parent)
 		return 2
 	end,
 	function(at, parent) -- Snow: pines and snowmen
@@ -263,6 +282,7 @@ local PROP: { (Vector3, Instance) -> number } = {
 		blob("Snowball", Vector3.new(3.6, 3.4, 3.6), CFrame.new(at + Vector3.new(0, 5.6, 0)), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Snow)
 		blob("Snowhead", Vector3.new(2.6, 2.6, 2.6), CFrame.new(at + Vector3.new(0, 8.2, 0)), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Snow)
 		blob("Carrot", Vector3.new(0.5, 0.5, 1.6), CFrame.new(at + Vector3.new(0, 8.2, -1.6)), Color3.fromRGB(255, 140, 40), parent)
+		blob("Scarf", Vector3.new(3.2, 0.8, 3.2), CFrame.new(at + Vector3.new(0, 7, 0)), Color3.fromRGB(230, 60, 70), parent)
 		return 2.5
 	end,
 	function(at, parent) -- Candy: lollipops and candy canes
@@ -277,7 +297,7 @@ local PROP: { (Vector3, Instance) -> number } = {
 }
 for i, ring in Config.Rings do
 	local f = folder(ring.name, props)
-	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / 700)
+	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / (if i == 1 then 350 else 550))
 	for _ = 1, count do
 		local a = propRng:NextNumber(0, 2 * math.pi)
 		local r = propRng:NextNumber(ring.inner + 12, ring.outer - 12)
@@ -297,25 +317,29 @@ end
 
 -- Little things on the ground that never block eggs: flowers, pools, crystals, gumdrops
 local CLUTTER = {
-	{ { Color3.fromRGB(255, 120, 170), Color3.fromRGB(255, 230, 90), Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 130, 255) }, Vector3.new(1.4, 1.2, 1.4), Enum.Material.SmoothPlastic },
+	{ { Color3.fromRGB(255, 90, 140), Color3.fromRGB(255, 200, 40), Color3.fromRGB(170, 100, 255), Color3.fromRGB(255, 130, 50) }, Vector3.new(1.4, 1.2, 1.4), Enum.Material.SmoothPlastic },
 	{ { Color3.fromRGB(90, 200, 240) }, Vector3.new(7, 0.3, 7), Enum.Material.Glass },
 	{ { Color3.fromRGB(150, 220, 255), Color3.fromRGB(200, 240, 255) }, Vector3.new(1.4, 3.2, 1.4), Enum.Material.Neon },
-	{ { Color3.fromRGB(255, 110, 150), Color3.fromRGB(120, 220, 160), Color3.fromRGB(255, 210, 80), Color3.fromRGB(150, 130, 255) }, Vector3.new(2.4, 1.8, 2.4), Enum.Material.SmoothPlastic },
+	{ { Color3.fromRGB(255, 110, 150), Color3.fromRGB(120, 220, 160), Color3.fromRGB(255, 210, 80), Color3.fromRGB(150, 130, 255) }, Vector3.new(4.5, 3.6, 4.5), Enum.Material.SmoothPlastic },
 }
+local clusterA, clusterR = 0, 0
 for i, ring in Config.Rings do
 	local f = folder(ring.name .. "Bits", props)
 	local style = CLUTTER[i]
-	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / 900)
-	for _ = 1, count do
-		local a = propRng:NextNumber(0, 2 * math.pi)
-		local r = propRng:NextNumber(ring.inner + 6, ring.outer - 6)
+	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / 1200)
+	for n = 1, count * (if i == 2 then 1 else 3) do
+		-- Little groups: a new spot every few, the rest close by
+		if n % (if i == 2 then 1 else 3) == 1 or i == 2 then
+			clusterA = propRng:NextNumber(0, 2 * math.pi)
+			clusterR = propRng:NextNumber(ring.inner + 6, ring.outer - 6)
+		end
+		local a = clusterA + propRng:NextNumber(-3, 3) / clusterR
+		local r = clusterR + propRng:NextNumber(-3, 3)
 		local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
 		local color = style[1][propRng:NextInteger(1, #style[1])]
 		local size = style[2]
 		if i == 1 then
-			-- A flower: a stem and a round head
-			part({ Name = "Stem", Size = Vector3.new(0.25, 1.2, 0.25), CFrame = CFrame.new(at + Vector3.new(0, 0.6, 0)), Color = Color3.fromRGB(70, 160, 60), CanCollide = false, Parent = f })
-			blob("Flower", size, CFrame.new(at + Vector3.new(0, 1.5, 0)), color, f)
+			flower(at + Vector3.new(0, 1.3, 0), color, f, 1.3)
 		elseif i == 2 then
 			part({ Name = "Pool", Shape = Enum.PartType.Cylinder, Size = Vector3.new(size.Y, size.X, size.Z), CFrame = CFrame.new(at + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = color, Material = style[3], Transparency = 0.25, CanCollide = false, Parent = f })
 		elseif i == 3 then
@@ -326,13 +350,22 @@ for i, ring in Config.Rings do
 	end
 end
 
+for _ = 1, 10 do
+	local ring = Config.Rings[3]
+	local a = propRng:NextNumber(0, 2 * math.pi)
+	local r = propRng:NextNumber(ring.inner + 15, ring.outer - 15)
+	local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+	part({ Name = "IcePond", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 14, 14), CFrame = CFrame.new(at + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(150, 210, 255), Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false, Parent = props })
+end
+
 -- One big landmark in each ring, twice: a barn, a sandcastle, an igloo, a cupcake
 local function landmark(i: number, at: Vector3, parent: Instance)
 	local face = CFrame.lookAt(at, Vector3.new(0, at.Y, 0))
 	if i == 1 then
 		part({ Name = "Barn", Size = Vector3.new(16, 11, 12), CFrame = face * CFrame.new(0, 5.5, 0), Color = Color3.fromRGB(220, 70, 60), Material = Enum.Material.WoodPlanks, Parent = parent })
-		part({ Class = "WedgePart", Name = "Roof", Size = Vector3.new(16.6, 6, 6.6), CFrame = face * CFrame.new(0, 14, -3.1), Color = Color3.fromRGB(250, 245, 235), Parent = parent })
-		part({ Class = "WedgePart", Name = "Roof", Size = Vector3.new(16.6, 6, 6.6), CFrame = face * CFrame.new(0, 14, 3.1) * CFrame.Angles(0, math.pi, 0), Color = Color3.fromRGB(250, 245, 235), Parent = parent })
+		-- The gable faces the door
+		part({ Class = "WedgePart", Name = "Roof", Size = Vector3.new(12.6, 6, 8.4), CFrame = face * CFrame.new(-4.1, 14, 0) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(250, 245, 235), Parent = parent })
+		part({ Class = "WedgePart", Name = "Roof", Size = Vector3.new(12.6, 6, 8.4), CFrame = face * CFrame.new(4.1, 14, 0) * CFrame.Angles(0, math.rad(-90), 0), Color = Color3.fromRGB(250, 245, 235), Parent = parent })
 		part({ Name = "Door", Size = Vector3.new(6, 7, 0.4), CFrame = face * CFrame.new(0, 3.5, -6.1), Color = Color3.fromRGB(255, 255, 255), Parent = parent })
 	elseif i == 2 then
 		for k, t in { { 14, 6 }, { 10, 5 }, { 6, 4 } } do
@@ -344,7 +377,8 @@ local function landmark(i: number, at: Vector3, parent: Instance)
 		part({ Name = "Flag", Size = Vector3.new(0.3, 4, 3), CFrame = CFrame.new(at + Vector3.new(0, 17, 1.5)), Color = Color3.fromRGB(255, 90, 90), Parent = parent })
 	elseif i == 3 then
 		blob("Igloo", Vector3.new(18, 14, 18), CFrame.new(at), Color3.fromRGB(245, 250, 255), parent, Enum.Material.Ice)
-		part({ Name = "IglooDoor", Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 6, 6), CFrame = face * CFrame.new(0, 2.6, -8.4) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(60, 90, 140), Parent = parent })
+		blob("IglooTunnel", Vector3.new(7, 6, 6), face * CFrame.new(0, 2.4, -8.6), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Ice)
+		part({ Name = "IglooDoor", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 4.2, 4.2), CFrame = face * CFrame.new(0, 2.2, -11.6) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(45, 65, 105), Parent = parent })
 	else
 		part({ Name = "Cupcake", Shape = Enum.PartType.Cylinder, Size = Vector3.new(8, 16, 16), CFrame = CFrame.new(at + Vector3.new(0, 4, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(240, 170, 110), Parent = parent })
 		blob("Frosting", Vector3.new(18, 10, 18), CFrame.new(at + Vector3.new(0, 10, 0)), Color3.fromRGB(255, 160, 210), parent)
@@ -383,7 +417,8 @@ for i = 1, Config.MaxPlayers do
 	model:SetAttribute("NestProgress", 0)
 	model:SetAttribute("Pot", 0)
 	local half = Config.PlotSize / 2
-	local floor = part({ Name = "Floor", Size = Vector3.new(Config.PlotSize, 0.4, Config.PlotSize), CFrame = cf * CFrame.new(0, 0.2, 0), Color = Color3.fromRGB(200, 235, 170):Lerp(PLOT_COLORS[i], 0.2), Parent = model })
+	local floor = part({ Name = "Floor", Size = Vector3.new(Config.PlotSize, 0.4, Config.PlotSize), CFrame = cf * CFrame.new(0, 0.2, 0), Color = Color3.fromRGB(255, 250, 240):Lerp(PLOT_COLORS[i], 0.25), Parent = model })
+	part({ Name = "Trim", Size = Vector3.new(Config.PlotSize + 2, 0.3, Config.PlotSize + 2), CFrame = cf * CFrame.new(0, 0.12, 0), Color = PLOT_COLORS[i], Parent = model })
 	model.PrimaryPart = floor
 	-- A low fence with a wide way in at the front and the back
 	for _, side in { { Vector3.new(-half, 0, 0), Vector3.new(0.8, 2, Config.PlotSize) }, { Vector3.new(half, 0, 0), Vector3.new(0.8, 2, Config.PlotSize) } } do
@@ -484,6 +519,7 @@ type State = {
 	onEgg: boolean,
 	lastStomp: number,
 	lastFull: number,
+	lastPot: number,
 	saving: boolean,
 	lastSave: number,
 	session: string,
@@ -651,8 +687,16 @@ local function ringsOpen(p: Profile): number
 	return open
 end
 
-local function eggPrice(p: Profile): number
-	return Config.Rings[ringsOpen(p)].income * Config.EggPrice
+-- Recent egg pad buys make the next one dearer; the extra fades over a minute
+local eggBuys: { [Player]: { n: number, at: number } } = {}
+local function eggPrice(p: Profile, player: Player?): number
+	local base = Config.Rings[ringsOpen(p)].income * Config.EggPrice
+	local b = player and eggBuys[player]
+	if not b then
+		return base
+	end
+	local n = math.max(0, b.n - (os.clock() - b.at) / 60)
+	return math.floor(base * 1.5 ^ n)
 end
 
 local function updateStats(s: State)
@@ -664,7 +708,7 @@ local function updateStats(s: State)
 	player:SetAttribute("Shoes", p.up.shoes)
 	player:SetAttribute("NestLevel", p.up.nest)
 	player:SetAttribute("Rings", ringsOpen(p))
-	player:SetAttribute("EggPrice", eggPrice(p))
+	player:SetAttribute("EggPrice", eggPrice(p, player))
 	player:SetAttribute("Streak", p.streak)
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -710,7 +754,7 @@ local function eggMessage(e: Egg)
 	return { id = e.id, r = e.r, m = e.m, k = e.k, x = e.pos.X, y = e.pos.Y, z = e.pos.Z, land = e.land, die = e.die }
 end
 
-local function freeSpot(ringIndex: number, near: Vector3?): Vector3?
+local function freeSpot(ringIndex: number, near: Vector3?, margin: number?): Vector3?
 	local ring = Config.Rings[ringIndex]
 	for _ = 1, 30 do
 		local r, a
@@ -735,10 +779,18 @@ local function freeSpot(ringIndex: number, near: Vector3?): Vector3?
 				end
 			end
 			for _, g in GATE_ANGLES do
-				local gp = Vector3.new(math.cos(g), 0, math.sin(g)) * ring.outer
-				if (gp - flat(pos)).Magnitude < 16 then
+				local dir = Vector3.new(math.cos(g), 0, math.sin(g))
+				if (dir * ring.outer - flat(pos)).Magnitude < 18 or (dir * ring.inner - flat(pos)).Magnitude < 18 then
 					ok = false
 				end
+			end
+			for _, pad in pads:GetChildren() do
+				if (flat((pad :: BasePart).Position) - flat(pos)).Magnitude < 10 then
+					ok = false
+				end
+			end
+			if margin and (r < ring.inner + margin or r > ring.outer - margin) then
+				ok = false
 			end
 			if ok then
 				return pos
@@ -905,6 +957,7 @@ end
 -- Big Egg: it falls, lands, and players stomp it open together
 type Big = { pos: Vector3, ring: number, land: number, ends: number, stomps: number, who: { [Player]: number } }
 local big: Big? = nil
+local stomp: (s: any) -> ()
 
 local function lowestOpenRing(): number
 	local low = #Config.Rings
@@ -954,7 +1007,7 @@ local function startBig()
 	local ring = lowestOpenRing()
 	local pos: Vector3? = nil
 	for _ = 1, 10 do
-		pos = freeSpot(ring, nil)
+		pos = freeSpot(ring, nil, 30)
 		if pos then
 			break
 		end
@@ -969,6 +1022,7 @@ local function startBig()
 	workspace:SetAttribute("BigEggEnds", t + 3 + Config.BigEggTime)
 	workspace:SetAttribute("BigEggStomps", 0)
 	workspace:SetAttribute("BigEggPlayers", 0)
+	workspace:SetAttribute("BigEggGoal", Config.BigEggGoal)
 	workspace:SetAttribute("BigEggRing", ring)
 	task.delay(3 + Config.BigEggTime, finishBig)
 end
@@ -1165,6 +1219,7 @@ local function onPlayer(player: Player)
 		onEgg = false,
 		lastStomp = 0,
 		lastFull = 0,
+		lastPot = 0,
 		saving = false,
 		lastSave = os.clock(),
 		session = HttpService:GenerateGUID(false),
@@ -1281,6 +1336,35 @@ game:BindToClose(function()
 	end
 end)
 
+-- A bounce on the Big Egg, told by the player's game; the server checks it is real
+stomp = function(s: State)
+	local b = big
+	local root = rootOf(s.player)
+	local clock = os.clock()
+	if not b or not root or now() < b.land or clock - s.lastStomp < Config.BigEggStompGap then
+		return
+	end
+	if (flat(b.pos) - flat(root.Position)).Magnitude > 10 or root.Position.Y > b.pos.Y + 40 then
+		return
+	end
+	s.lastStomp = clock
+	b.stomps += 1
+	local first = b.who[s.player] == nil
+	b.who[s.player] = (b.who[s.player] or 0) + 1
+	local count = 0
+	for _ in b.who do
+		count += 1
+	end
+	local goal = Config.BigEggGoal + Config.BigEggGoalPerPlayer * (count - 1)
+	workspace:SetAttribute("BigEggStomps", b.stomps)
+	workspace:SetAttribute("BigEggPlayers", count)
+	workspace:SetAttribute("BigEggGoal", goal)
+	event:FireAllClients("stomp", s.player.UserId, b.stomps, first)
+	if b.stomps >= goal then
+		finishBig()
+	end
+end
+
 -- Taps on the egg in the nest and the Home button
 event.OnServerEvent:Connect(function(player: Player, kind: any, ...)
 	local s = states[player]
@@ -1308,6 +1392,8 @@ event.OnServerEvent:Connect(function(player: Player, kind: any, ...)
 		s.lastTap = t
 		s.progress += add
 		s.plot.model:SetAttribute("NestProgress", math.min(1, s.progress))
+	elseif kind == "bounce" then
+		stomp(s)
 	elseif kind == "fly" then
 		-- The client flies the player home in an arc: allow the big move
 		local t = os.clock()
@@ -1322,12 +1408,15 @@ end)
 local function tryBuy(s: State, upgrade: string)
 	local p = s.profile
 	if upgrade == "egg" then
-		local price = eggPrice(p)
+		local price = eggPrice(p, s.player)
 		if p.coins < price then
 			event:FireClient(s.player, "buy", upgrade, false, false)
 			return
 		end
 		p.coins -= price
+		local b = eggBuys[s.player]
+		local n = if b then math.max(0, b.n - (os.clock() - b.at) / 60) else 0
+		eggBuys[s.player] = { n = n + 1, at = os.clock() }
 		toNest(s, { { r = ringsOpen(p), m = 0, k = "egg" } })
 		updateStats(s)
 		event:FireClient(s.player, "buy", upgrade, true, false)
@@ -1372,6 +1461,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 		if tick and s.income > 0 then
 			p.pot += s.income
 			s.plot.model:SetAttribute("Pot", math.floor(p.pot))
+		end
+		if tick and eggBuys[player] then
+			player:SetAttribute("EggPrice", eggPrice(p, player))
 		end
 		-- The egg in the nest hatches when its time is up or it was tapped enough
 		if #p.nest > 0 then
@@ -1472,7 +1564,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 				event:FireClient(player, "nested", #eggs)
 			end
 			-- Collect the pot
-			if p.pot >= 1 and (Vector3.new(localPos.X, 0, localPos.Z) - SPOT.pot).Magnitude < Config.PotReach then
+			local potWait = clock - s.lastPot
+			if p.pot >= 1 and (p.pot >= 5 and potWait > 1 or potWait > 2.5) and (Vector3.new(localPos.X, 0, localPos.Z) - SPOT.pot).Magnitude < Config.PotReach then
+				s.lastPot = clock
 				local amount = math.floor(p.pot)
 				p.pot -= amount
 				p.coins += amount
@@ -1499,32 +1593,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 		else
 			s.pad = nil
 		end
-		-- Big Egg stomps: land on top of it
-		local b = big
-		if b and t >= b.land then
-			local d = (flat(b.pos) - here).Magnitude
-			-- Each bounce off the egg sends the player high over it: that counts as a stomp
-			local onTop = d < 8 and pos.Y > b.pos.Y + 10
-			if onTop and not s.onEgg and clock - s.lastStomp > Config.BigEggStompGap then
-				s.lastStomp = clock
-				b.stomps += 1
-				local first = b.who[player] == nil
-				b.who[player] = (b.who[player] or 0) + 1
-				local count = 0
-				for _ in b.who do
-					count += 1
-				end
-				workspace:SetAttribute("BigEggStomps", b.stomps)
-				workspace:SetAttribute("BigEggPlayers", count)
-				event:FireAllClients("stomp", player.UserId, b.stomps, first)
-				if b.stomps >= 12 + 4 * (count - 1) then
-					finishBig()
-				end
-			end
-			s.onEgg = onTop
-		else
-			s.onEgg = false
-		end
+
 		-- The runaway egg
 		local rw = s.runaway
 		if rw then

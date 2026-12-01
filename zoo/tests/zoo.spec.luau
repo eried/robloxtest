@@ -13,6 +13,9 @@ Engine.patch = function(name: string, module: any)
 		module.Sounds.SfxId = 99
 		module.Sounds.MusicId = 98
 		module.Sounds.PartyId = 97
+		module.Sounds.BeachId = 96
+		module.Sounds.SnowId = 95
+		module.Sounds.CandyId = 94
 		-- Shared moments come quickly in the test
 		module.Show = {
 			{ at = 400, kind = "weather", weather = "sun", length = 20 },
@@ -244,19 +247,26 @@ check(bigPos ~= nil, "the Big Egg did not come")
 if bigPos then
 	local anaNest = #nestList(ana)
 	local boNest = #nestList(bo)
-	for i = 1, 30 do
+	-- Too far away, a bounce does not count
+	teleport(ana, bigPos + Vector3.new(30, 0, 0))
+	Engine.asClient(anaCtx, function()
+		game:GetService("ReplicatedStorage"):FindFirstChild("ZooEvent"):FireServer("bounce")
+	end)
+	run(0.7)
+	check((workspace:GetAttribute("BigEggStomps") or 0) == 0, "a bounce far from the Big Egg counted")
+	for _, p in { ana, bo } do
+		teleport(p, bigPos + Vector3.new(0, 4, 0))
+	end
+	for _ = 1, 30 do
 		if not workspace:GetAttribute("BigEgg") then
 			break
 		end
-		for _, p in { ana, bo } do
-			teleport(p, bigPos + Vector3.new(0, 25, 0))
+		for _, c in { anaCtx, boCtx } do
+			Engine.asClient(c, function()
+				game:GetService("ReplicatedStorage"):FindFirstChild("ZooEvent"):FireServer("bounce")
+			end)
 		end
-		run(0.4)
-		for _, p in { ana, bo } do
-			teleport(p, bigPos + Vector3.new(0, 9 + 0.5 - 3, 0))
-		end
-		run(0.4)
-		local _ = i
+		run(0.7)
 	end
 	check(workspace:GetAttribute("BigEgg") == nil, "stomping did not crack the Big Egg")
 	run(0.5)
