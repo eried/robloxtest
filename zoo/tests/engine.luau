@@ -77,6 +77,8 @@ end
 function task.defer(f: any, ...)
 	return task.delay(0, f, ...)
 end
+-- Lets a test run a function inside the engine's scheduler, so it can wait
+Engine.spawn = task.spawn
 function task.wait(s: number?)
 	local th = coroutine.running()
 	local start = Engine.now
@@ -647,7 +649,7 @@ local function pivotOf(self: any): any
 	end
 	local primary = self._props.PrimaryPart
 	if primary then
-		return primary._props.CFrame
+		return primary._props.CFrame * (primary._props.PivotOffset or CF.new())
 	end
 	for _, d in self:GetDescendants() do
 		if d._props.CFrame and isA(d._class, "BasePart") then
@@ -683,6 +685,11 @@ CLASS_METHODS.PVInstance = {
 		local old = self._scale or 1
 		local k = scale / old
 		self._scale = scale
+		local primary = self._props.PrimaryPart
+		local offset = primary and primary._props.PivotOffset
+		if offset then
+			primary.PivotOffset = CF.new(offset.Position * k) * (offset - offset.Position)
+		end
 		for _, d in self:GetDescendants() do
 			if d._props.CFrame and isA(d._class, "BasePart") then
 				local rel = pivot:ToObjectSpace(d._props.CFrame)
@@ -1037,6 +1044,10 @@ local function storeCheck()
 	Engine.storeCalls = (Engine.storeCalls or 0) + 1
 	if Engine.storeFail then
 		error("DataStore request failed (mock)", 2)
+	end
+	-- A slow Roblox: the call takes this long
+	if (Engine.storeDelay or 0) > 0 then
+		task.wait(Engine.storeDelay)
 	end
 end
 CLASS_METHODS.DataStoreService = {

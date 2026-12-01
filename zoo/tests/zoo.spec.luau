@@ -20,6 +20,8 @@ Engine.patch = function(name: string, module: any)
 			{ at = 500, kind = "pianka" },
 		}
 		module.RunawayEvery = 12
+		-- Bots teleport around; the speed check gets its own test at the end
+		module.SpeedCheck = false
 	end
 end
 Engine.startServer()
@@ -128,14 +130,21 @@ run(Config.FirstHatchTime + 0.3)
 check(ana:GetAttribute("Hatched") == 1, "the first egg did not hatch quickly")
 local zoo = zooList(ana)
 check(#zoo == 1 and zoo[1].id == "Chick", "the first animal is not a Chick")
--- Taps crack the next egg much sooner
+-- Taps crack the next egg much sooner, but an autoclicker is no faster than steady taps
 local before = ana:GetAttribute("Hatched")
-for _ = 1, Config.TapsToHatch do
+local tapTime = 0
+while ana:GetAttribute("Hatched") == before and tapTime < 4 do
 	tap(anaCtx)
-	run(0.12)
+	run(0.2)
+	tapTime += 0.2
 end
-run(0.1)
-check(ana:GetAttribute("Hatched") == before + 1, "tapping did not hatch the egg")
+check(ana:GetAttribute("Hatched") == before + 1 and tapTime < Config.Upgrades.nest.values[1] * 0.6, "tapping did not hatch the egg sooner: " .. tapTime .. " s")
+local mashed = ana:GetAttribute("Hatched")
+for _ = 1, 16 do
+	tap(anaCtx)
+	run(0.05)
+end
+check(ana:GetAttribute("Hatched") == mashed, "mashing taps hatched a fresh egg in under a second")
 run(Config.Upgrades.nest.values[1] + 0.5)
 check(ana:GetAttribute("Hatched") == 3, "the last egg did not hatch by itself")
 check(ana:GetAttribute("Income") > 0, "animals earn nothing")
@@ -167,6 +176,19 @@ check(ana:GetAttribute("Basket") == 2, "standing longer bought it twice")
 teleport(ana, spot(ana, "shoes"))
 run(Config.PadHold + 0.4)
 check(ana:GetAttribute("Shoes") == 1, "shoes were bought without enough coins")
+
+-- The egg pad sells an egg of your best ring, again and again while you stand on it
+while ana:GetAttribute("Coins") < ana:GetAttribute("EggPrice") * 2 do
+	run(5)
+	teleport(ana, spot(ana, "pot"))
+	run(0.3)
+end
+local nestBefore = #nestList(ana)
+teleport(ana, spot(ana, "eggPad"))
+run(Config.PadHold * 2 + 0.6)
+check(#nestList(ana) >= nestBefore + 1, "the egg pad did not put an egg in the nest")
+teleport(ana, spot(ana, "spawn"))
+run(Config.Upgrades.nest.values[1] * 3)
 
 -- Eggs fall on the island; gates open after enough hatches
 check(ana:GetAttribute("Rings") == 1, "only the Meadow should be open")
@@ -290,6 +312,24 @@ for _ = 1, 30 do
 end
 check(caught, "could not catch the runaway egg")
 
+-- A player who jumps across the island much faster than they can run catches nothing for a moment
+Config.SpeedCheck = true
+run(1)
+local far = nil
+for _, p in eggSpots(ana) do
+	if root(ana) and (p - root(ana).Position).Magnitude > 80 then
+		far = p
+	end
+end
+if far then
+	local before3 = carry(ana)
+	teleport(ana, far)
+	run(0.3)
+	check(carry(ana) == before3, "a teleport straight onto an egg caught it")
+end
+Config.SpeedCheck = false
+run(2.5)
+
 -- Saving: leave and come back, the zoo is still there
 local hatched = ana:GetAttribute("Hatched")
 local zooCount = #zooList(ana)
@@ -313,6 +353,42 @@ Engine.removePlayer(cy)
 run(1)
 Engine.storeFail = false
 check((Engine.stores[Config.StoreName] or {})["u503"] == nil, "a failed load was saved over")
+
+-- Slow saves: an autosave is running when the player leaves, the newest coins still win
+Engine.storeDelay = 2
+local dan = Engine.addPlayer("Dan", 504)
+run(8)
+run(Config.AutosaveEvery - 3)
+-- The autosave starts now and takes 2 s; meanwhile Dan collects coins and leaves
+run(3.2)
+teleport(dan, spot(dan, "pot"))
+run(0.3)
+local danCoins = dan:GetAttribute("Coins")
+Engine.removePlayer(dan)
+-- A quick rejoin waits for the leave save
+local dan2 = Engine.addPlayer("Dan", 504)
+run(12)
+local danSaved = Engine.stores[Config.StoreName]["u504"]
+check(dan2:GetAttribute("Coins") == danCoins, "a quick rejoin loaded old coins: " .. tostring(dan2:GetAttribute("Coins")) .. " vs " .. tostring(danCoins))
+check(danSaved ~= nil and danSaved.lock ~= nil, "the rejoined session does not hold the lock")
+Engine.removePlayer(dan2)
+run(6)
+check(Engine.stores[Config.StoreName]["u504"].lock == nil, "the lock was not released after a slow save")
+check(Engine.stores[Config.StoreName]["u504"].coins == danCoins, "the slow final save lost coins")
+-- Shutdown waits for saves still running
+local eve = Engine.addPlayer("Eve", 505)
+run(8)
+Engine.removePlayer(eve)
+local closing = true
+Engine.spawn(function()
+	Engine.onClose()
+	closing = false
+end)
+run(1)
+check(closing == true, "the server closed while a save was still running")
+run(5)
+check(closing == false, "the server never finished closing")
+Engine.storeDelay = 0
 
 for _, e in Engine.errors do
 	failures += 1

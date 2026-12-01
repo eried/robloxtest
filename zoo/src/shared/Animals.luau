@@ -54,12 +54,13 @@ local function kit(name: string): Kit
 		p.Shape = Enum.PartType.Ball
 		return p
 	end
-	-- Two shiny black eyes with a white sparkle
+	-- Two big shiny black eyes with a white sparkle and pink cheeks
 	function k.eyes(y: number, z: number, gap: number, d: number?)
-		local s = d or 0.32
+		local s = (d or 0.32) * 1.35
 		for _, x in { -gap, gap } do
 			k.ball("Eye", s, Vector3.new(x, y, z), BLACK)
-			k.ball("Shine", s * 0.35, Vector3.new(x + s * 0.12, y + s * 0.15, z - s * 0.4), WHITE)
+			k.ball("Shine", s * 0.38, Vector3.new(x + s * 0.14, y + s * 0.18, z - s * 0.42), WHITE)
+			k.blob("Cheek", Vector3.new(s * 0.9, s * 0.55, s * 0.3), Vector3.new(x * 1.25, y - s * 0.95, z + 0.05), Color3.fromRGB(255, 150, 170))
 		end
 	end
 	return k :: any
@@ -217,11 +218,11 @@ BUILD.Penguin = function(k)
 end
 
 BUILD.Fox = function(k)
-	local c = Color3.fromRGB(240, 246, 255)
-	local tip = Color3.fromRGB(180, 200, 235)
+	local c = Color3.fromRGB(255, 150, 60)
+	local tip = Color3.fromRGB(255, 250, 245)
 	k.blob("Body", Vector3.new(1.6, 1.5, 2.6), Vector3.new(0, 1.5, 0.2), c)
 	k.blob("Head", Vector3.new(1.6, 1.4, 1.4), Vector3.new(0, 2.4, -1.3), c)
-	k.blob("Snout", Vector3.new(0.6, 0.5, 0.8), Vector3.new(0, 2.15, -2.05), c)
+	k.blob("Snout", Vector3.new(0.6, 0.5, 0.8), Vector3.new(0, 2.15, -2.05), tip)
 	k.ball("Nose", 0.22, Vector3.new(0, 2.25, -2.45), BLACK)
 	k.eyes(2.6, -1.95, 0.35, 0.24)
 	for _, x in { -0.45, 0.45 } do
@@ -362,14 +363,24 @@ function Animals.build(id: string, mutation: number?, level: number?): Model
 	end
 	local body = model:FindFirstChild("Body") :: BasePart?
 	model.PrimaryPart = body
+	-- The pivot sits on the ground under the animal, so PivotTo puts its feet there
+	if body then
+		body.PivotOffset = body.CFrame:Inverse()
+	end
 	local m = mutation or 0
 	if m == 1 then
 		local gold = Config.Mutation[1].color :: Color3
+		local keep = { Eye = true, Pupil = true, Shine = true, Cheek = true, Belly = true, EyeRing = true, Beak = true, Nose = true, Face = true, Nostril = true }
 		for _, p in model:GetDescendants() do
-			if p:IsA("BasePart") and p.Name ~= "Eye" and p.Name ~= "Pupil" and p.Name ~= "Shine" then
-				p.Color = p.Color:Lerp(gold, 0.75)
-				p.Material = Enum.Material.Metal
+			if p:IsA("BasePart") and not keep[p.Name] then
+				p.Color = p.Color:Lerp(gold, 0.5)
+				p.Material = Enum.Material.Foil
 			end
+		end
+		if body then
+			local sp = Instance.new("Sparkles")
+			sp.SparkleColor = Color3.fromRGB(255, 230, 120)
+			sp.Parent = body
 		end
 	elseif m == 2 then
 		model:SetAttribute("Rainbow", true)
@@ -412,6 +423,7 @@ function Animals.egg(ring: number, mutation: number?, size: number?): Model
 		k.model:SetAttribute("Rainbow", true)
 	end
 	k.model.PrimaryPart = shell
+	shell.PivotOffset = shell.CFrame:Inverse()
 	k.model:SetAttribute("Ring", ring)
 	return k.model
 end

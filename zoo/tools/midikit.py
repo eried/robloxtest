@@ -116,5 +116,12 @@ def loop_fold(wav, out_mp3, seconds):
         w.setsampwidth(2)
         w.setframerate(sr)
         w.writeframes(body.tobytes())
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-ar", "44100", "-b:a", "160k", out_mp3], check=True)
+    # Measure the loudness, then one plain gain to -16 LUFS keeps the seam clean
+    res = subprocess.run(["ffmpeg", "-nostats", "-i", tmp, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True)
+    lufs = -16.0
+    for ln in res.stderr.splitlines():
+        if ln.strip().startswith("I:") and "LUFS" in ln:
+            lufs = float(ln.split()[1])
+    gain = -16.0 - lufs
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.95:level=false", "-ar", "44100", "-b:a", "160k", out_mp3], check=True)
     os.remove(tmp)
