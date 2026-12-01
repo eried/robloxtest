@@ -5,13 +5,13 @@ Config.GameName = "Catch an Egg!"
 
 -- Sounds, set by CI when uploaded
 Config.Sounds = {
-	SfxId = 0,
-	MusicId = 0,
-	PartyId = 0,
-	BeachId = 0,
-	SnowId = 0,
-	CandyId = 0,
-	AmbienceId = 0,
+	SfxId = 110489042709034,
+	MusicId = 118608858868729,
+	PartyId = 74900953525595,
+	BeachId = 84341515725262,
+	SnowId = 89674951487406,
+	CandyId = 91483009192426,
+	AmbienceId = 138602184682290,
 }
 
 Config.Sfx = {
