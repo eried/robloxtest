@@ -50,13 +50,13 @@ def voiced(root, kind, low=n("A3")):
     return notes
 
 
-def island(name="ZooIsland", lead_inst="marimba", flute_inst="recorder", xylo_inst="xylo", lead_vol=112):
+def island(name="ZooIsland", lead_inst="marimba", flute_inst="recorder", xylo_inst="xylo", lead_vol=112, xylo_vol=127, lead_vel=1.0):
     # Bouncy, sunny, 112 bpm in F: marimba tune, pizzicato offbeats, plucky bass, shaker and claps.
     # The rings play the same song with other instruments, so the music can switch in place
     s = Song(112)
     lead = s.track(lead_inst, lead_vol, pan=60, reverb=50)
     flute = s.track(flute_inst, 84, pan=70, reverb=60)
-    xylo = s.track(xylo_inst, 127, pan=80, reverb=50)
+    xylo = s.track(xylo_inst, xylo_vol, pan=80, reverb=50)
     pizz = s.track("pizz", 80, pan=40, reverb=45)
     uke = s.track("nylon", 96, pan=90, reverb=40)
     bass = s.track("acbass", 104, pan=64, reverb=20)
@@ -83,11 +83,12 @@ def island(name="ZooIsland", lead_inst="marimba", flute_inst="recorder", xylo_in
              "A5:1 F5:.5 C5:.5 A4:.5 C5:.5 F5:1 "
              "F5:.5 E5:.5 F5:.5 G5:.5 F5:2")
     # 32 bars: A B on marimba, then A on recorder with marimba echo, B with xylophone doubling
-    line(lead, 0, tuneA, 100)
-    line(lead, 32, tuneB, 104)
-    line(flute, 64, tuneA, 92, legato=0.98)
+    line(lead, 0, tuneA, min(127, int(100 * lead_vel)))
+    line(lead, 32, tuneB, min(127, int(104 * lead_vel)))
+    # The hook comes back on the recorder, louder so it stands out of the band
+    line(flute, 64, tuneA, 122, legato=0.98)
     line(harm, 64, tuneA, 70, harmony=F_MAJOR)
-    line(lead, 96, tuneB, 104)
+    line(lead, 96, tuneB, min(127, int(104 * lead_vel)))
     line(xylo, 96, tuneB, 100)
     # C: the tune rests, long recorder notes over a soft beat, then back to the top
     C = [("D3", "min"), ("Bb2", "maj"), ("F3", "maj"), ("C3", "maj")] * 2
@@ -154,7 +155,7 @@ def party():
     bass = s.track("slapbass", 100, pan=64, reverb=15)
     keys = s.track("epiano", 66, pan=44, reverb=40)
     dr = s.track(0, 120, drums=True, reverb=25)
-    marimba = s.track("marimba", 96, pan=84, reverb=40)
+    marimba = s.track("marimba", 120, pan=84, reverb=40)
     A = [("C3", "maj"), ("A2", "min"), ("F2", "maj"), ("G2", "maj"), ("C3", "maj"), ("A2", "min"), ("F2", "maj"), ("C3", "maj")]
     B = [("F2", "maj"), ("G2", "maj"), ("E2", "min"), ("A2", "min"), ("D2", "min"), ("G2", "maj"), ("C3", "maj"), ("C3", "maj")]
     prog = A + A + B + A
@@ -214,10 +215,24 @@ def party():
     loop_fold(wav, os.path.join(OUT, "ZooParty.mp3"), 128 * 60 / 132)
 
 
+def ambience():
+    # Waves and birds for a break from the songs during the weather
+    s = Song(60)
+    sea = s.track("seashore", 110, reverb=60)
+    birds = s.track("birds", 70, pan=90, reverb=70)
+    for k in range(0, 40, 8):
+        sea.append((k, 8.2, n("C4"), 90))
+    for k in [1, 4.5, 9, 13, 17.5, 22, 26, 31, 35]:
+        birds.append((k, 1.2, n("C6") + (int(k) % 3) * 4, 70))
+    wav = s.render(os.path.join(TMP, "ambience.wav"), gain=0.6)
+    loop_fold(wav, os.path.join(OUT, "ZooAmbience.mp3"), 40.0)
+
+
 if __name__ == "__main__":
     island()
-    island("ZooBeach", "steeldrum", "panflute", "marimba", 118)
-    island("ZooSnow", "celesta", "flute", "glock", 120)
-    island("ZooCandy", "kalimba", "ocarina", "musicbox", 124)
+    island("ZooBeach", "steeldrum", "panflute", "marimba", 118, xylo_vol=72)
+    island("ZooSnow", "celesta", "flute", "glock", 120, xylo_vol=66)
+    island("ZooCandy", "kalimba", "ocarina", "musicbox", 127, xylo_vol=66, lead_vel=1.22)
     party()
+    ambience()
     print("music written to", OUT)

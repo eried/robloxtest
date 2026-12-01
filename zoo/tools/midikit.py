@@ -15,6 +15,7 @@ GM = {
     "choir": 52, "ooh": 53, "trumpet": 56, "trombone": 57, "tuba": 58, "brass": 61, "sax": 65, "oboe": 68, "clarinet": 71,
     "piccolo": 72, "flute": 73, "recorder": 74, "panflute": 75, "whistle": 78, "ocarina": 79, "square": 80, "saw": 81,
     "calliope": 82, "chiff": 83, "pad": 88, "warmpad": 89, "kalimba": 108, "steeldrum": 114, "woodblock": 115, "taiko": 116,
+    "seashore": 122, "birds": 123,
 }
 # GM drum keys on channel 10
 DR = {"kick": 36, "snare": 38, "clap": 39, "hat": 42, "ohat": 46, "pedal": 44, "crash": 49, "ride": 51, "tamb": 54,

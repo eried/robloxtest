@@ -16,6 +16,7 @@ Engine.patch = function(name: string, module: any)
 		module.Sounds.BeachId = 96
 		module.Sounds.SnowId = 95
 		module.Sounds.CandyId = 94
+		module.Sounds.AmbienceId = 93
 		-- Shared moments come quickly in the test
 		module.Show = {
 			{ at = 400, kind = "weather", weather = "sun", length = 20 },

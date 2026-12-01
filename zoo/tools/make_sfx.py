@@ -73,7 +73,8 @@ def voice(f0, vowels, kind="saw", vib=0.0, vib_rate=6.0, shift=1.0, q=12.0):
     """A cartoon voice: a buzzy source through three formants that move between vowels"""
     sec = len(f0) / SR
     tt = np.arange(len(f0)) / SR
-    f = f0 * (1 + vib * np.sin(2 * np.pi * vib_rate * tt))
+    jitter = 1 + 0.015 * lowpass(rng.standard_normal(len(f0)), 400)
+    f = f0 * (1 + vib * np.sin(2 * np.pi * vib_rate * tt)) * jitter
     # Soften the buzz before the formants shape it: a real 2.5 kHz low pass
     src = osc(f, kind)
     spec = np.fft.rfft(src)
@@ -85,6 +86,9 @@ def voice(f0, vowels, kind="saw", vib=0.0, vib_rate=6.0, shift=1.0, q=12.0):
     for k in range(3):
         track = np.interp(np.arange(len(f0)), keys, [VOWEL[v][k] * shift for v in vowels])
         out += biquad_bp(src, track, q) * (1.0, 0.6, 0.3)[k]
+    out = out / max(1e-9, np.abs(out).max())
+    breath = biquad_bp(noise(sec), 3000, 1.5)
+    out += breath / max(1e-9, np.abs(breath).max()) * 0.06
     return out / max(1e-9, np.abs(out).max()) * min(1.0, sec * 40)
 
 
@@ -153,7 +157,8 @@ def arp(prog, notes, step, vel=100, length=None, start=0.0):
 S = {}
 
 # Picking up an egg: a round bloop, the game raises its pitch for each egg on the stack
-S["Pop"] = env(osc(glide(380, 900, 0.09, 0.6)) * 0.9 + osc(glide(760, 1800, 0.09)) * 0.15, 0.002, 0.06)
+# A round blip that lands on F5, in the key of the songs
+S["Pop"] = env(osc(glide(560, 698.46, 0.1, 0.4)) * 0.9 + osc(glide(1120, 1396.9, 0.1, 0.4)) * 0.15, 0.002, 0.06)
 # Dropping eggs into the nest: soft thump and a bounce
 S["Drop"] = mix((0, env(osc(glide(760, 320, 0.12)) + 0.3 * osc(glide(1520, 640, 0.12)), 0.002, 0.05)), (0.0, decay(biquad_bp(noise(0.08), 1800, 3), 35) * 0.5))
 # A soft wooden tok when you press the tap button
@@ -161,12 +166,12 @@ S["Tok"] = mix((0, decay(biquad_bp(noise(0.05), 1300, 6), 70)), (0, env(osc(glid
 # An egg lands on the ground: a little puff
 S["Land"] = mix((0, decay(biquad_bp(noise(0.12), 900, 2), 30) * 0.8), (0, env(osc(glide(420, 260, 0.1)), 0.002, 0.05) * 0.6))
 # A tap on the egg: a little glassy tink
-S["Tink"] = env(decay(osc(np.full(int(0.25 * SR), 2637.0)) + 0.4 * osc(np.full(int(0.25 * SR), 5274.0)) + 0.2 * osc(np.full(int(0.25 * SR), 3950.0)), 22), 0.001, 0.05)
+S["Tink"] = env(decay(osc(np.full(int(0.25 * SR), 2793.83)) + 0.4 * osc(np.full(int(0.25 * SR), 5587.7)) + 0.2 * osc(np.full(int(0.25 * SR), 4186.0)), 22), 0.001, 0.05)
 # The egg cracks open
 click = lambda f: decay(biquad_bp(noise(0.03), f, 6), 120)
 S["Crack"] = mix((0, click(2600)), (0.035, click(3100)), (0.08, click(3500)), (0.1, env(osc(glide(900, 400, 0.08)), 0.002, 0.05) * 0.8))
 # Coin: two bright notes
-S["Coin"] = mix((0, decay(osc(np.full(int(0.12 * SR), 1975.5), "tri"), 25)), (0.07, decay(osc(np.full(int(0.4 * SR), 2637.0), "tri"), 9)))
+S["Coin"] = mix((0, decay(osc(np.full(int(0.12 * SR), 2093.0), "tri"), 25)), (0.07, decay(osc(np.full(int(0.4 * SR), 2793.83), "tri"), 9)))
 # Coin shower when you step on your pot
 shower = []
 for i in range(14):
@@ -185,7 +190,8 @@ wh = noise(1.1)
 S["Whoosh"] = env(biquad_bp(wh, glide(300, 1600, 1.1, 0.8), 2.0) * np.sin(np.linspace(0, np.pi, len(wh))), 0.05, 0.3)
 # The big egg falls with a slide whistle, then lands
 S["Whistle"] = env(osc(glide(2400, 500, 3.0, 1.3)) * (1 + 0.04 * np.sin(2 * np.pi * 7 * t_(3.0))), 0.05, 0.1) * 0.7
-S["Boom"] = np.tanh(2.5 * (decay(osc(glide(120, 40, 0.9)), 4) + decay(lowpass(noise(0.9), 30), 6) * 0.8)) + decay(biquad_bp(noise(0.9), 600, 2), 9) * 0.6 + decay(biquad_bp(noise(0.9), 2000, 3), 25) * 0.5
+crash = jingle("crash", 120, [("drums", [(0, 2, 49, 127), (0, 2, 57, 110)])])[: int(0.9 * SR)]
+S["Boom"] = mix((0, np.tanh(2.5 * decay(osc(glide(120, 40, 0.9)), 4)) * 0.3), (0, env(osc(glide(180, 70, 0.35)), 0.003, 0.25) * 0.9), (0, decay(biquad_bp(noise(0.9), 600, 2), 9) * 0.6), (0, decay(biquad_bp(noise(0.9), 2000, 3), 25) * 2.0), (0, crash * 0.8))
 # A runaway egg hops and squeaks
 S["Hop"] = env(osc(glide(500, 1400, 0.08)) , 0.002, 0.03) * 0.8
 S["Squeak"] = env(osc(glide(1400, 2200, 0.12) * (1 + 0.1 * np.sin(2 * np.pi * 30 * t_(0.12)))), 0.002, 0.04)
@@ -217,7 +223,7 @@ S["Snow"] = jingle("snow", 110, [("celesta", arp("celesta", ["E6", "B5", "G5", "
 S["Mushroom"] = jingle("mush", 120, [("tuba", [(0, .4, n("C2"), 110), (.5, .4, n("G2"), 110), (1, .8, n("C3"), 110)]), ("xylo", arp("xylo", ["C6", "D6", "E6", "G6"], 0.12, start=1.0))])
 S["Rainbow"] = jingle("rainbow", 130, [("glock", arp("glock", ["C5", "D5", "E5", "G5", "A5", "C6", "D6", "E6", "G6", "A6", "C7"], 0.09)), ("ooh", [(0, 2.4, n(x), 90) for x in ("C4", "E4", "A4")], 90)])
 S["Gift"] = jingle("gift", 120, [("musicbox", arp("musicbox", ["C6", "E6", "G6", "C7", "G6", "E6", "C7"], 0.18))])
-S["Sparkle"] = jingle("sparkle", 160, [("glock", arp("glock", ["E6", "G6", "B6", "E7"], 0.1)), ("celesta", arp("celesta", ["E5", "B5", "E6"], 0.16))])
+S["Sparkle"] = jingle("sparkle", 160, [("glock", arp("glock", ["F6", "A6", "C7", "F7"], 0.1)), ("celesta", arp("celesta", ["F5", "C6", "F6"], 0.16))])
 S["Star"] = jingle("star", 120, [("choir", [(0, 3.4, n(x), 100) for x in ("F3", "C4", "A4", "C5", "F5")], 110), ("bells", arp("bells", HOOK, 0.4)), ("drums", [(0, 1, 49, 110), (2, 1, 49, 100)])])
 
 # Animal voices, each one short and cute
@@ -254,17 +260,27 @@ clips = {}
 pos = 0.0
 chunks = []
 GAP = 0.25
+def phone(x):
+    """Roughly what a phone speaker plays: no lows under 350 Hz, nothing over 9 kHz, a little lift at 3 kHz"""
+    spec = np.fft.rfft(x)
+    fr = np.fft.rfftfreq(len(x), 1 / SR)
+    hp = (fr / 350) ** 4 / (1 + (fr / 350) ** 4)
+    lp = 1 / (1 + (fr / 9000) ** 4)
+    lift = 1 + 0.4 * np.exp(-((fr - 3000) / 1200) ** 2)
+    return np.fft.irfft(spec * hp * lp * lift, len(x))
+
+
 def level(x, target_db=-16.0):
-    """Scales a clip so its loudest 300 ms sits at the target RMS, with a soft limit on peaks"""
+    """Scales a clip so its loudest 100 ms on a phone speaker sits at the target, with a soft limit on peaks"""
     x = np.asarray(x, float)
-    win = max(1, min(len(x), int(0.3 * SR)))
-    power = np.convolve(x ** 2, np.ones(win) / win, mode="valid")
+    win = max(1, min(len(x), int(0.1 * SR)))
+    power = np.convolve(phone(x) ** 2, np.ones(win) / win, mode="valid")
     rms = np.sqrt(max(power.max(), 1e-12))
     y = x * (10 ** (target_db / 20) / rms)
     return np.tanh(y * 1.1) / np.tanh(1.1)
 
 
-LOUDER = {"V_Crab": 4, "Pop": 3, "Click": 3, "Tink": -2, "Coin": 2, "Hop": 2, "Drop": 5, "Hatch1": 3, "Hatch1b": 3, "Hatch1c": 3, "Hatch2": 3, "Hatch3": 3, "Hatch4": 3, "Hatch5": 3, "Tok": -4, "Land": -3}
+LOUDER = {"Pop": 3, "Click": 3, "Tink": -2, "Coin": -2, "Hop": 2, "Drop": 5, "Hatch1": 3, "Hatch1b": 3, "Hatch1c": 3, "Hatch2": 3, "Hatch3": 3, "Hatch4": 3, "Hatch5": 3, "Tok": -4, "Land": -3}
 QUIETER = {"Whistle": -4, "Rain": -6, "Boom": -2}
 for name, x in list(S.items()) + [("V_" + k, v) for k, v in V.items()]:
     x = level(x, -16.0 + LOUDER.get(name, 0) + QUIETER.get(name, 0))

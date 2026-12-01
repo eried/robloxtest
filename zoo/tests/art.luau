@@ -133,9 +133,87 @@ for _, p in iconEgg:GetDescendants() do
 		p.Color = roblox.Color3.fromRGB(255, 140, 60)
 	end
 end
-place(Animals.build("Chick", 0, 10), I + V3.new(0, 4.3, -0.2), 0, "IconChick")
-place(Animals.egg(2, 0, 2.6), I + V3.new(-6.2, 10.5, -2), 30, "IconEgg2")
-place(Animals.egg(3, 1, 2.6), I + V3.new(6.4, 12.5, -1), -20, "IconEgg3")
+local chick = Animals.build("Chick", 0, 1)
+chick:ScaleTo(2.3)
+place(chick, I + V3.new(0, 3.4, -0.2), 0, "IconChick")
+-- An open beak: a lower half under the top one
+local beak = chick:FindFirstChild("Beak")
+if beak then
+	local low = beak:Clone()
+	low.Name = "BeakLow"
+	low.CFrame = beak.CFrame * CFrame.new(0, -0.55, 0.1) * CFrame.Angles(math.rad(25), 0, 0)
+	low.Color = roblox.Color3.fromRGB(230, 120, 30)
+	low.Parent = chick
+	beak.CFrame = beak.CFrame * CFrame.new(0, 0.2, 0) * CFrame.Angles(math.rad(-15), 0, 0)
+end
+
+-- Showcase 3 at x = -1500: eye level, a kid with a stack of eggs catching one, animals all around, a gate behind
+local T = V3.new(-1500, 0, 0)
+ground(T, 160, roblox.Color3.fromRGB(120, 205, 90))
+local function box(name: string, size: any, at: any, color: any, parent: any?)
+	local b = Engine.Instance.new("Part")
+	b.Name = name
+	b.Size = size
+	b.CFrame = at
+	b.Color = color
+	b.Anchored = true
+	b.Parent = parent or stage
+	return b
+end
+-- The kid, blocky like a Roblox avatar, arms up to catch
+local kid = Engine.Instance.new("Model")
+kid.Name = "Kid"
+kid.Parent = stage
+local K = CFrame.new(T + V3.new(-4, 0, -2)) * CFrame.Angles(0, math.rad(-15), 0)
+local skin, shirt, pants = roblox.Color3.fromRGB(255, 205, 150), roblox.Color3.fromRGB(80, 160, 255), roblox.Color3.fromRGB(60, 70, 120)
+box("Leg", V3.new(1, 2, 1), K * CFrame.new(-0.5, 1, 0), pants, kid)
+box("Leg", V3.new(1, 2, 1), K * CFrame.new(0.5, 1, 0), pants, kid)
+box("Torso", V3.new(2, 2, 1), K * CFrame.new(0, 3, 0), shirt, kid)
+box("Arm", V3.new(1, 2, 1), K * CFrame.new(-1.6, 4.6, 0) * CFrame.Angles(0, 0, math.rad(-160)), skin, kid)
+box("Arm", V3.new(1, 2, 1), K * CFrame.new(1.6, 4.6, 0) * CFrame.Angles(0, 0, math.rad(160)), skin, kid)
+local head = box("Head", V3.new(1.6, 1.4, 1.4), K * CFrame.new(0, 4.7, 0), skin, kid)
+local hm = Engine.Instance.new("SpecialMesh")
+hm.MeshType = roblox.Enum.MeshType.Sphere
+hm.Parent = head
+for _, x in { -0.3, 0.3 } do
+	local eye = box("Eye", V3.new(0.22, 0.32, 0.1), K * CFrame.new(x, 4.85, -0.68), roblox.Color3.fromRGB(30, 30, 36), kid)
+	local _ = eye
+end
+box("Smile", V3.new(0.6, 0.12, 0.1), K * CFrame.new(0, 4.4, -0.68), roblox.Color3.fromRGB(200, 60, 80), kid)
+-- Five eggs stacked on the head, one more falling into the stack
+local ringsList = { 1, 2, 3, 1, 4 }
+for i, r in ringsList do
+	place(Animals.egg(r, if i == 4 then 1 else 0, 1.7), (K * CFrame.new(math.sin(i * 1.7) * 0.15, 5.3 + (i - 1) * 1.45, 0)).Position, i * 30)
+end
+place(Animals.egg(4, 0, 2.4), (K * CFrame.new(0.6, 15.5, -0.4)).Position, 20)
+-- Animals all around, big and close
+local front = {
+	{ "Chick", V3.new(3.5, 0, -7), -10, 6 }, { "Bunny", V3.new(8, 0, -4), -30, 5 }, { "Penguin", V3.new(-10, 0, -5), 25, 5 },
+	{ "Fox", V3.new(12.5, 0, 1), -45, 5 }, { "Piglet", V3.new(-15, 0, 0), 40, 4 }, { "Unicorn", V3.new(6, 0, 7), -20, 4 },
+	{ "Dragon", V3.new(-8, 0, 8), 20, 4 }, { "Pianka", V3.new(17, 0, 7), -50, 3 }, { "Seal", V3.new(-1, 0, -9.5), 5, 4 },
+}
+for _, c in front do
+	place(Animals.build(c[1], 0, c[4]), T + c[2], c[3])
+end
+rainbow(place(Animals.build("Parrot", 0, 4), T + V3.new(-13, 0, -8), 30))
+-- A gate behind them, striped posts and an egg on top
+local G = CFrame.new(T + V3.new(0, 0, 26))
+for _, x in { -11, 11 } do
+	for k = 0, 3 do
+		box("Post", V3.new(2.6, 3.5, 2.6), G * CFrame.new(x, 1.75 + k * 3.5, 0), if k % 2 == 0 then roblox.Color3.fromRGB(70, 200, 255) else roblox.Color3.fromRGB(255, 255, 255))
+	end
+end
+box("GateTop", V3.new(24.8, 2.4, 2.6), G * CFrame.new(0, 14, 0), roblox.Color3.fromRGB(70, 200, 255))
+place(Animals.egg(3, 0, 5.5), (G * CFrame.new(0, 15.2, 0)).Position, 0)
+for k = -4, 4 do
+	if math.abs(k) > 1 then
+		box("Fence", V3.new(8, 4, 1.6), G * CFrame.new(k * 8, 2, 0), roblox.Color3.fromRGB(110, 200, 90))
+	end
+end
+-- Eggs falling everywhere
+for i, e in { { -16, 14, 2, 2 }, { 14, 19, 0, 3 }, { -6, 22, 6, 1 }, { 20, 11, 10, 4 }, { -20, 9, 12, 3 }, { 9, 26, 14, 2 } } do
+	place(Animals.egg(e[4], if i == 3 then 1 else 0, 3), T + V3.new(e[1], e[2], e[3]), i * 50)
+end
 
 -- A lineup of every animal for checking them
 local L = V3.new(1500, 0, 400)

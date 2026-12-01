@@ -60,13 +60,15 @@ local function source(id: number, looped: boolean?): Sound?
 end
 local sfx = source(Config.Sounds.SfxId)
 local party = source(Config.Sounds.PartyId, true)
+-- Waves and birds: a rest from the songs during the weather
+local ambience = source(Config.Sounds.AmbienceId, true)
 -- The island song, with a version for each ring: the music changes as you walk out
 local ringMusic: { Sound? } = { source(Config.Sounds.MusicId, true), source(Config.Sounds.BeachId, true), source(Config.Sounds.SnowId, true), source(Config.Sounds.CandyId, true) }
 local music = ringMusic[1]
 local ringPlaying = 1
 task.spawn(function()
 	local list = {}
-	for _, s in { sfx, party, ringMusic[1], ringMusic[2], ringMusic[3], ringMusic[4] } :: { Sound? } do
+	for _, s in { sfx, party, ambience, ringMusic[1], ringMusic[2], ringMusic[3], ringMusic[4] } :: { Sound? } do
 		if s then
 			table.insert(list, s)
 		end
@@ -177,7 +179,7 @@ homeButton.AnchorPoint = Vector2.new(1, 1)
 
 -- The tap button for the egg in the nest
 -- Left of the jump button, where the right thumb already is
-local tapButton = new("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -112, 1, -24), Size = UDim2.fromOffset(100, 100), BackgroundColor3 = Color3.fromRGB(255, 230, 90), Text = "👆", TextSize = 56, Font = FONT, Visible = false, Parent = gui })
+local tapButton = new("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -112, 1, -40), Size = UDim2.fromOffset(100, 100), BackgroundColor3 = Color3.fromRGB(255, 230, 90), Text = "👆", TextSize = 56, Font = FONT, Visible = false, Parent = gui })
 corner(tapButton, 50)
 stroke(tapButton, 4)
 local tapScale = new("UIScale", { Parent = tapButton })
@@ -186,9 +188,17 @@ corner(tapFill, 5)
 local tapFillBar = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(110, 230, 120), Parent = tapFill })
 corner(tapFillBar, 5)
 local lastProgress = 0
+local progressAt = 0
 
 -- When the thing to go to is off screen, a big arrow at the edge points at it
-local edgeArrow = new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, Text = "➡️", TextSize = 54, Font = FONT, Visible = false, Parent = gui })
+local edgeArrow = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundColor3 = Color3.fromRGB(255, 255, 255), Visible = false, Parent = gui })
+corner(edgeArrow, 32)
+stroke(edgeArrow, 4)
+local edgeIcon = new("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "🥚", TextSize = 34, Font = FONT, Parent = edgeArrow })
+local edgePointer = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(120, 22), BackgroundTransparency = 1, Position = UDim2.fromScale(0.5, 0.5), Parent = edgeArrow })
+local edgeTip = new("TextLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 8, 0.5, 0), Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Text = "▶", TextSize = 26, Font = FONT, TextColor3 = Color3.fromRGB(255, 220, 60), Parent = edgePointer })
+edgeTip.TextStrokeTransparency = 0
+edgeTip.TextStrokeColor3 = Color3.fromRGB(40, 30, 60)
 
 -- Standing on a pad: a bar fills, then it buys
 local padBar = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -150), Size = UDim2.fromOffset(180, 46), BackgroundColor3 = Color3.fromRGB(40, 30, 60), BackgroundTransparency = 0.2, Visible = false, Parent = gui })
@@ -234,10 +244,16 @@ local function viewport(parent: Instance, model: Model, size: UDim2, silhouette:
 	local mid = if ok and center then (center :: CFrame).Position else Vector3.new(0, 2, 0)
 	local h = if ok and size3 then math.max((size3 :: Vector3).X, (size3 :: Vector3).Y, (size3 :: Vector3).Z) else 5
 	cam.FieldOfView = 30
-	local abs = vp.AbsoluteSize
-	local aspect = if abs and abs.Y > 0 then abs.X / abs.Y else 1
-	local dist = h * 2.2 / math.min(1, aspect)
-	cam.CFrame = CFrame.lookAt(mid + Vector3.new(0, h * 0.35, -dist), mid)
+	local function frame()
+		local abs = vp.AbsoluteSize
+		local aspect = if abs and abs.Y > 0 then abs.X / abs.Y else 1
+		local dist = h * 2.2 / math.min(1, aspect)
+		cam.CFrame = CFrame.lookAt(mid + Vector3.new(0, h * 0.35, -dist), mid)
+	end
+	frame()
+	pcall(function()
+		vp:GetPropertyChangedSignal("AbsoluteSize"):Connect(frame)
+	end)
 	return vp
 end
 
@@ -432,6 +448,7 @@ type PlotView = {
 	cf: CFrame,
 	animals: { [string]: { model: Model, home: Vector3, yaw: number, phase: number, level: number, mut: number, target: Vector3, moving: { { part: BasePart, offset: CFrame, kind: string, side: number } } } },
 	arrivals: { [string]: number },
+	mystery: { [string]: Model },
 	nestEggs: { Model },
 	zooText: string,
 	nestText: string,
@@ -440,20 +457,16 @@ type PlotView = {
 	pads: { [string]: TextLabel },
 }
 local views: { [Model]: PlotView } = {}
-local ANIMAL_SPOTS = {}
--- Five rows across the back of the zoo, inside the rails and clear of the pads on the left
-for row, z in { 0, 5, 10, 15, 19.5 } do
-	local xs = if row % 2 == 1 then { -8, 1, 10, 18 } else { -4, 5, 14 }
-	for _, x in xs do
-		table.insert(ANIMAL_SPOTS, Vector3.new(x, 0, z))
-	end
-end
-local PAD_ICON = { basket = "🧺", shoes = "👟", nest = "🐣", egg = "🥚" }
+local PAD_ICON = { basket = "🧺", shoes = "👟", nest = "🐣", egg = "🥚", deco = "🎪" }
 
 -- The price on an upgrade pad, nil when it is maxed out
 local function padPrice(upgrade: string): number?
 	if upgrade == "egg" then
 		return (player:GetAttribute("EggPrice") :: number?) or 0
+	end
+	if upgrade == "deco" then
+		local price = (player:GetAttribute("DecoPrice") :: number?) or 0
+		return if price > 0 then price else nil
 	end
 	local level = (player:GetAttribute(if upgrade == "nest" then "NestLevel" else (upgrade:sub(1, 1):upper() .. upgrade:sub(2))) :: number?) or 1
 	return Config.Upgrades[upgrade].prices[level]
@@ -469,7 +482,7 @@ end
 
 local function setupPlot(plot: Model)
 	local cf = plotCf(plot)
-	local view: PlotView = { model = plot, cf = cf, animals = {}, arrivals = {}, nestEggs = {}, zooText = "", nestText = "", pads = {} }
+	local view: PlotView = { model = plot, cf = cf, animals = {}, arrivals = {}, mystery = {}, nestEggs = {}, zooText = "", nestText = "", pads = {} }
 	views[plot] = view
 	local sign = plot:FindFirstChild("Sign") :: BasePart?
 	if sign then
@@ -517,7 +530,7 @@ local function refreshPads()
 		end
 	end
 end
-for _, a in { "Basket", "Shoes", "NestLevel", "Plot", "Coins", "EggPrice" } do
+for _, a in { "Basket", "Shoes", "NestLevel", "Plot", "Coins", "EggPrice", "DecoPrice" } do
 	player:GetAttributeChangedSignal(a):Connect(refreshPads)
 end
 refreshPads()
@@ -544,8 +557,7 @@ local function syncAnimals(view: PlotView)
 			have = nil
 		end
 		if not have then
-			local spot = ANIMAL_SPOTS[Config.AnimalById[a.id] and Config.AnimalById[a.id].index or i] or ANIMAL_SPOTS[1]
-			local home = (view.cf * CFrame.new(spot)).Position
+			local home = (view.cf * CFrame.new(Config.animalSpot(a.id))).Position
 			local m = Animals.build(a.id, a.m, a.l)
 			-- The model is still at the origin here, so the tap box goes over its body, then all of it moves home
 			local hit = new("Part", { Name = "Hit", Size = Vector3.new(4, 4, 4), Transparency = 1, CanCollide = false, CanQuery = true, CanTouch = false, Anchored = true, Parent = m })
@@ -582,6 +594,29 @@ local function syncAnimals(view: PlotView)
 		if not keep[id] then
 			a.model:Destroy()
 			view.animals[id] = nil
+		end
+	end
+	-- In my zoo, a grey egg with a ? waits where each animal I can still find will stand
+	local mine = view.model == myPlot()
+	local open = (player:GetAttribute("Rings") :: number?) or 1
+	for _, a in Config.Animals do
+		local want = mine and not keep[a.id] and a.rarity <= 4 and a.ring <= open
+		local have = view.mystery[a.id]
+		if want and not have then
+			local m = Animals.egg(a.ring, 0, 1.8)
+			for _, p in m:GetDescendants() do
+				if p:IsA("BasePart") then
+					p.Color = Color3.fromRGB(150, 140, 170)
+				end
+			end
+			m:PivotTo(view.cf * CFrame.new(Config.animalSpot(a.id) + Vector3.new(0, 0.6, 0)))
+			local bb = new("BillboardGui", { Size = UDim2.fromOffset(40, 40), StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0), MaxDistance = 50, LightInfluence = 0, Adornee = m.PrimaryPart, Parent = m })
+			bbText(bb, "?", 32, Color3.fromRGB(255, 255, 255))
+			m.Parent = fx
+			view.mystery[a.id] = m
+		elseif not want and have then
+			have:Destroy()
+			view.mystery[a.id] = nil
 		end
 	end
 end
@@ -663,6 +698,14 @@ for _, view in views do
 	refreshPlot(view)
 end
 
+for _, sign in (world:WaitForChild("Gates")):GetChildren() do
+	local icon = sign:GetAttribute("Icon")
+	if icon and sign:IsA("BasePart") then
+		local bb = billboard(sign, UDim2.fromOffset(70, 70), Vector3.zero, 220)
+		bbText(bb, tostring(icon), 54)
+	end
+end
+
 -- Gates I have not opened yet: a bar that only stops me, with a paw count on it
 local bars: { [number]: { BasePart } } = {}
 local function buildBars()
@@ -713,6 +756,11 @@ end
 player:GetAttributeChangedSignal("Rings"):Connect(function()
 	buildBars()
 	refreshBars()
+	local plot = myPlot()
+	if plot and views[plot] then
+		views[plot].zooText = ""
+		syncAnimals(views[plot])
+	end
 end)
 player:GetAttributeChangedSignal("Hatched"):Connect(refreshBars)
 buildBars()
@@ -751,16 +799,20 @@ local function removeEgg(id: number, how: string)
 	e.ring:Destroy()
 	e.shadow:Destroy()
 	local root = myRoot()
-	if (how == "caught" or how == "air") and root then
+	if (how == "caught" or how == "air" or how == "airgold") and root then
 		local n = #carryList(player)
 		local cap = basketSize()
-		local step = if cap > 1 then 1 + math.floor((n - 1) * 10 / (cap - 1)) else 1
+		local step = if cap > 1 then 1 + math.floor((n - 1) * 5 / (cap - 1)) else 1
 		sound("Pop", 0.9, ladder(step))
 		if n >= cap then
-			sound("Tink", 0.6, 1.2)
+			sound("Tink", 0.6, 2 ^ (4 / 12))
 		end
-		if how == "air" then
-			sound("Tink", 0.6, 1.3)
+		if how == "airgold" then
+			sound("Sparkle", 0.9)
+			toast("✨", "🥚", Color3.fromRGB(255, 200, 60), 2)
+		end
+		if how == "air" or how == "airgold" then
+			sound("Tink", 0.6, 2 ^ (7 / 12))
 			local burst = new("Part", { Name = "Star", Size = Vector3.one * 0.5, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CFrame = e.model:GetPivot(), Parent = fx })
 			local pe = new("ParticleEmitter", { Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromRGB(255, 240, 120)), Size = NumberSequence.new(1.2, 0), Lifetime = NumberRange.new(0.5, 0.9), Speed = NumberRange.new(10, 18), SpreadAngle = Vector2.new(180, 180), Rate = 0, Parent = burst })
 			pe:Emit(30)
@@ -1012,7 +1064,7 @@ local function hatchFx(plotIndex: number, id: string, mutation: number, level: n
 		end
 		sound(clip, if mine then 0.9 else 0.4, 1, if mine then nil else floor, 140)
 	end)
-	task.delay(if tier >= 3 then 0.9 else 0.6, function()
+	task.delay(if tier >= 5 then 2.2 elseif tier >= 4 then 1.7 elseif tier >= 3 then 0.9 else 0.6, function()
 		sound(a and a.voice or "V_Chick", if mine then 1 else 0.6, 1, floor, 120)
 	end)
 	if mine and tier >= 3 then
@@ -1062,7 +1114,7 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 				sound("Drop", 0.9, ladder(i))
 				task.wait(0.09)
 			end
-			sound("Tink", 0.7, 1.3)
+			sound("Tink", 0.7, 2 ^ (7 / 12))
 		end)
 	elseif kind == "hatch" then
 		hatchFx(a, b, c, d, e)
@@ -1120,7 +1172,9 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 			for k = 1, 3 do
 				local ang = (stage * 3 + k) * 0.9
 				local crack = new("Part", { Name = "BigCrack", Size = Vector3.new(3.5, 0.5, 0.5), Color = Color3.fromRGB(70, 40, 80), Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Parent = bigModel })
-				crack.CFrame = CFrame.new(bigBase + Vector3.new(math.cos(ang) * 6.9, 7 + stage * 2 + k, math.sin(ang) * 6.9)) * CFrame.Angles(0, -ang + math.pi / 2, math.rad(if k % 2 == 0 then 35 else -35))
+				local y = 7 + stage * 2 + k
+				local rad = 18 * 0.39 * math.sin(math.acos(math.clamp((y - 9) / 9, -1, 1))) + 0.2
+				crack.CFrame = CFrame.new(bigBase + Vector3.new(math.cos(ang) * rad, y, math.sin(ang) * rad)) * CFrame.Angles(0, -ang + math.pi / 2, math.rad(if k % 2 == 0 then 35 else -35))
 			end
 		end
 		if bigModel then
@@ -1194,7 +1248,9 @@ local function tapEgg()
 	end
 	tapPower -= 1 / Config.TapsToHatch
 	event:FireServer("tap")
-	sound("Tok", 0.7, 1)
+	local plot = myPlot()
+	local progress = if plot then (plot:GetAttribute("NestProgress") :: number?) or 0 else 0
+	sound("Tink", 0.6, ladder(math.clamp(math.floor(progress * 5) + 2, 1, 7)))
 end
 tapButton.Activated:Connect(tapEgg)
 
@@ -1297,7 +1353,7 @@ fillBook = function()
 			end
 		end
 		local color = if secret then Color3.fromRGB(60, 50, 80) else Config.Rings[ri].accent
-		local b = new("TextButton", { Size = UDim2.fromOffset(if secret then 60 else 92, 46), BackgroundColor3 = color, Text = if secret then "🐈" else (if got == total then "👑" else "🥚") .. got .. "/" .. total, TextSize = 22, Font = FONT, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = ri, Parent = tabs })
+		local b = new("TextButton", { Size = UDim2.fromOffset(if secret then 60 else 92, 46), BackgroundColor3 = color, Text = if secret then "🐈" else (if got == total then "👑" else Config.Rings[ri].icon) .. got .. "/" .. total, TextSize = 22, Font = FONT, TextColor3 = Color3.new(1, 1, 1), LayoutOrder = ri, Parent = tabs })
 		corner(b, 16)
 		stroke(b, if ri == bookTab then 4 else 2, if ri == bookTab then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(40, 30, 60))
 		b.Activated:Connect(function()
@@ -1421,6 +1477,15 @@ local function guideTarget(): Vector3?
 	return nil
 end
 
+-- Candy clouds, found once
+local cloudParts: { BasePart } = {}
+local cloudFolder = world:WaitForChild("Props"):WaitForChild("Clouds", 10)
+for _, c in (if cloudFolder then cloudFolder:GetChildren() else {}) do
+	if c.Name == "BounceCloud" and c:IsA("BasePart") then
+		table.insert(cloudParts, c)
+	end
+end
+
 -- The gate tops, found once
 local gateTops: { BasePart } = {}
 for _, top in (world:WaitForChild("Gates")):GetChildren() do
@@ -1496,13 +1561,16 @@ RunService.RenderStepped:Connect(function(dt: number)
 			bigLanded = true
 			bm:PivotTo(CFrame.new(bigBase))
 			sound("Boom", 1, 1, bm.PrimaryPart, 400)
+			duck(2)
 			confetti(bigBase + Vector3.new(0, 2, 0), 40)
 		elseif root and not flying then
 			-- It is a trampoline: walk into it and you bounce up high
 			local d = (flat(root.Position) - flat(bigBase)).Magnitude
 			if d < 7.5 and root.Position.Y < bigBase.Y + 9 and clock - lastBounce > 0.35 then
 				lastBounce = clock
-				event:FireServer("bounce")
+				task.delay(0.25, function()
+					event:FireServer("bounce")
+				end)
 				local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 				if humanoid then
 					humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
@@ -1569,7 +1637,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 						end
 					end
 					if (a.target - flat(a.model:GetPivot().Position) - Vector3.new(0, a.home.Y, 0)).Magnitude < 0.3 or math.random() < 0.004 then
-						a.target = a.home + Vector3.new(math.random() * 5 - 2.5, 0, math.random() * 5 - 2.5)
+						a.target = a.home + Vector3.new(math.random() * 2.4 - 1.2, 0, math.random() * 2.4 - 1.2)
 					end
 					local pos = a.model:GetPivot().Position
 					local to = Vector3.new(a.target.X, a.home.Y, a.target.Z)
@@ -1627,15 +1695,33 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if nearNest and plot then
 		tapButton.Rotation = math.sin(clock * 6) * 6
 		local progress = (plot:GetAttribute("NestProgress") :: number?) or 0
-		tapFillBar.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
-		if progress > lastProgress + 0.1 then
-			sound("Tink", 0.6, ladder(math.clamp(math.floor(progress * 5) + 1, 1, 6)))
+		if progress ~= lastProgress then
+			lastProgress = progress
+			progressAt = clock
 		end
-		lastProgress = progress
+		local nestTime = (plot:GetAttribute("NestTime") :: number?) or 5
+		tapFillBar.Size = UDim2.fromScale(math.clamp(progress + (clock - progressAt) / nestTime, 0, 1), 1)
 		local ready = math.min(Config.TapBucket, tapPower + (os.clock() - tapAt) * Config.TapPerSecond) >= 1 / Config.TapsToHatch
-		tapButton.BackgroundColor3 = if ready then Color3.fromRGB(255, 230, 90) else Color3.fromRGB(200, 190, 150)
+		tapButton.BackgroundColor3 = if ready then Color3.fromRGB(255, 230, 90) else Color3.fromRGB(150, 140, 120)
+		tapButton.TextTransparency = if ready then 0 else 0.5
 		if clock - lastNear > 3 then
 			lastNear = clock
+		end
+	end
+	-- Candy clouds bounce me up high
+	if root and not flying and clock - lastBounce > 0.6 then
+		for _, cloud in cloudParts do
+			if (flat(cloud.Position) - flat(root.Position)).Magnitude < 4.5 and root.Position.Y - cloud.Position.Y < 4 then
+				lastBounce = clock
+				local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+				if humanoid then
+					humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+				end
+				local v = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(v.X, 115, v.Z)
+				sound("Boing", 0.9, 1.2)
+				break
+			end
 		end
 	end
 	-- Bounce pads take me home
@@ -1694,9 +1780,17 @@ RunService.RenderStepped:Connect(function(dt: number)
 		ringPlaying = ringNow
 		music = new
 	end
+	local resting = weather ~= nil and not partyOn
+	if ambience then
+		if resting and not ambience.IsPlaying then
+			ambience:Play()
+		end
+		local want = (if resting then 0.5 else 0) * duckK
+		ambience.Volume += (want - ambience.Volume) * math.min(1, dt * 1.5)
+	end
 	for i, track in ringMusic do
 		if track then
-			local want = (if partyOn or i ~= ringPlaying then 0 else MUSIC_VOL) * duckK
+			local want = (if partyOn or resting or i ~= ringPlaying then 0 else MUSIC_VOL) * duckK
 			local rate = if want < track.Volume then (if ducked then 10 else 2) else 1.5
 			track.Volume += (want - track.Volume) * math.min(1, dt * rate)
 		end
@@ -1709,21 +1803,23 @@ RunService.RenderStepped:Connect(function(dt: number)
 	-- The guide arrow: the tutorial first, then whatever matters most right now
 	local target = guideTarget()
 	local high = 7
+	local targetIcon = "🥚"
 	if not target and root then
 		local bp = workspace:GetAttribute("BigEgg") :: Vector3?
 		local carrying = #carryList(player)
 		if bp then
-			target, high = bp, 26
+			target, high, targetIcon = bp, 26, "⭐"
 		elseif info and piankaModel then
-			target = piankaModel:GetPivot().Position
+			target, targetIcon = piankaModel:GetPivot().Position, "🐈"
 		elseif runaway then
-			target = runaway.model:GetPivot().Position
+			target, targetIcon = runaway.model:GetPivot().Position, "✨"
 		elseif carrying >= basketSize() then
 			local plot2 = myPlot()
 			if plot2 then
-				target = (plotCf(plot2) * CFrame.new(Config.Spots.nest)).Position
+				target, targetIcon = (plotCf(plot2) * CFrame.new(Config.Spots.nest)).Position, "🏠"
 			end
 		elseif gateHint and clock < gateHint.untilT then
+			targetIcon = Config.Rings[gateHint.ring].icon
 			local best, bestD = nil, math.huge
 			for _, top in gateTops do
 				if top:GetAttribute("Ring") == gateHint.ring then
@@ -1770,10 +1866,16 @@ RunService.RenderStepped:Connect(function(dt: number)
 			local reach = math.min((view.X / 2 - 50) / math.max(math.abs(dir.X), 0.01), (view.Y / 2 - 60) / math.max(math.abs(dir.Y), 0.01))
 			local bob = 1 + math.sin(clock * 6) * 0.06
 			local at = center + dir * reach * bob
+			-- Stay clear of the Book at the top right and Home and jump at the bottom right
+			if at.X > view.X - 150 then
+				at = Vector2.new(at.X, math.clamp(at.Y, 130, view.Y - 230))
+			end
+			at = Vector2.new(at.X, math.max(at.Y, 90))
 			-- The screen point is from the top of the screen; this layer starts below the Roblox bar
 			local inset = gui.AbsolutePosition or Vector2.zero
 			edgeArrow.Position = UDim2.fromOffset(at.X - inset.X, at.Y - inset.Y)
-			edgeArrow.Rotation = math.deg(math.atan2(dir.Y, dir.X))
+			edgePointer.Rotation = math.deg(math.atan2(dir.Y, dir.X))
+			edgeIcon.Text = targetIcon
 			edgeArrow.Visible = true
 		end
 	end
@@ -1784,10 +1886,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local onPad: string? = nil
 	if plot3 and root then
 		local lp = plotCf(plot3):PointToObjectSpace(root.Position)
-		for _, name in { "basket", "shoes", "nestUp", "eggPad" } do
+		for _, name in { "basket", "shoes", "nestUp", "eggPad", "decoPad" } do
 			local sp = Config.Spots[name]
 			if math.abs(lp.X - sp.X) < 3.6 and math.abs(lp.Z - sp.Z) < 3.6 and lp.Y < 10 then
-				onPad = if name == "nestUp" then "nest" elseif name == "eggPad" then "egg" else name
+				onPad = if name == "nestUp" then "nest" elseif name == "eggPad" then "egg" elseif name == "decoPad" then "deco" else name
 			end
 		end
 	end

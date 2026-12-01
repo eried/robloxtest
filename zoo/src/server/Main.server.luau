@@ -207,8 +207,13 @@ for i = 1, #Config.Rings - 1 do
 		local cf = CFrame.lookAt(at + Vector3.new(0, FENCE_H / 2, 0), at + dir + Vector3.new(0, FENCE_H / 2, 0))
 		local accent = ACCENT[i + 1]
 		for _, x in { -GATE_WIDTH / 2 - 1, GATE_WIDTH / 2 + 1 } do
-			part({ Name = "Post", Size = Vector3.new(2.4, FENCE_H + 4, 2.4), CFrame = cf * CFrame.new(x, 2, 0), Color = accent, Parent = gates })
+			-- Striped posts in the ring's color and white
+			for k = 0, 3 do
+				part({ Name = "Post", Size = Vector3.new(2.6, (FENCE_H + 4) / 4, 2.6), CFrame = cf * CFrame.new(x, -FENCE_H / 2 + (k + 0.5) * (FENCE_H + 4) / 4, 0), Color = if k % 2 == 0 then accent else Color3.fromRGB(255, 255, 255), Parent = gates })
+			end
 		end
+		local sign = part({ Name = "GateSign", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 6, 6), CFrame = cf * CFrame.new(0, FENCE_H / 2 - 0.6, -1.6) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = gates })
+		sign:SetAttribute("Icon", Config.Rings[i + 1].icon)
 		local gate = part({ Name = "GateTop", Size = Vector3.new(GATE_WIDTH + 4.8, 2.4, 2.6), CFrame = cf * CFrame.new(0, FENCE_H / 2 + 3, 0), Color = accent, Parent = gates })
 		gate:SetAttribute("Ring", i + 1)
 		gate:SetAttribute("Gate", g)
@@ -264,7 +269,9 @@ local PROP: { (Vector3, Instance) -> number } = {
 		end
 		local colors = { Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 220, 80), Color3.fromRGB(80, 170, 255) }
 		part({ Name = "Pole", Size = Vector3.new(0.4, 7, 0.4), CFrame = CFrame.new(at + Vector3.new(0, 3.5, 0)), Color = Color3.fromRGB(240, 240, 240), Parent = parent })
-		blob("Umbrella", Vector3.new(9, 3.6, 9), CFrame.new(at + Vector3.new(0, 7.4, 0)), colors[propRng:NextInteger(1, 3)], parent)
+		local uc = colors[propRng:NextInteger(1, 3)]
+		part({ Name = "Umbrella", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 9, 9), CFrame = CFrame.new(at + Vector3.new(0, 7, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = uc, CanCollide = false, Parent = parent })
+		blob("UmbrellaTop", Vector3.new(6, 2, 6), CFrame.new(at + Vector3.new(0, 7.4, 0)), uc, parent)
 		return 2
 	end,
 	function(at, parent) -- Snow: pines and snowmen
@@ -326,10 +333,11 @@ local clusterA, clusterR = 0, 0
 for i, ring in Config.Rings do
 	local f = folder(ring.name .. "Bits", props)
 	local style = CLUTTER[i]
-	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / 1200)
-	for n = 1, count * (if i == 2 then 1 else 3) do
+	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / 2400)
+	local per = if i == 2 then 1 else 6
+	for n = 1, count * per do
 		-- Little groups: a new spot every few, the rest close by
-		if n % (if i == 2 then 1 else 3) == 1 or i == 2 then
+		if n % per == 1 or per == 1 then
 			clusterA = propRng:NextNumber(0, 2 * math.pi)
 			clusterR = propRng:NextNumber(ring.inner + 6, ring.outer - 6)
 		end
@@ -339,7 +347,7 @@ for i, ring in Config.Rings do
 		local color = style[1][propRng:NextInteger(1, #style[1])]
 		local size = style[2]
 		if i == 1 then
-			flower(at + Vector3.new(0, 1.3, 0), color, f, 1.3)
+			flower(at + Vector3.new(0, 1.6, 0), color, f, 1.8)
 		elseif i == 2 then
 			part({ Name = "Pool", Shape = Enum.PartType.Cylinder, Size = Vector3.new(size.Y, size.X, size.Z), CFrame = CFrame.new(at + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = color, Material = style[3], Transparency = 0.25, CanCollide = false, Parent = f })
 		elseif i == 3 then
@@ -350,12 +358,42 @@ for i, ring in Config.Rings do
 	end
 end
 
+-- Patches of a lighter and darker shade so the ground is not one flat color
+local TINTS = {
+	{ Color3.fromRGB(105, 190, 80), Color3.fromRGB(150, 220, 105) },
+	{ Color3.fromRGB(215, 190, 130), Color3.fromRGB(250, 232, 180) },
+	{ Color3.fromRGB(210, 228, 248), Color3.fromRGB(240, 248, 255) },
+	{ Color3.fromRGB(255, 170, 210), Color3.fromRGB(255, 215, 235) },
+}
+for i, ring in Config.Rings do
+	for k = 1, 40 do
+		local a = propRng:NextNumber(0, 2 * math.pi)
+		local rad = propRng:NextNumber(6, 14)
+		local r = propRng:NextNumber(ring.inner + rad + 2, ring.outer - rad - 2)
+		local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+		part({ Name = "Tint", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.1, rad * 2, rad * 2), CFrame = CFrame.new(at + Vector3.new(0, 0.03 + (k % 3) * 0.005, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = TINTS[i][k % 2 + 1], Material = ({ Enum.Material.Grass, Enum.Material.Sand, Enum.Material.Snow, Enum.Material.SmoothPlastic })[i], CanCollide = false, CastShadow = false, Parent = props })
+	end
+end
+
 for _ = 1, 10 do
 	local ring = Config.Rings[3]
 	local a = propRng:NextNumber(0, 2 * math.pi)
 	local r = propRng:NextNumber(ring.inner + 15, ring.outer - 15)
 	local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
 	part({ Name = "IcePond", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 14, 14), CFrame = CFrame.new(at + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(150, 210, 255), Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false, Parent = props })
+end
+
+-- Candy clouds: step on one and it throws you up into the falling eggs
+local clouds = folder("Clouds", props)
+for k = 1, 14 do
+	local ring = Config.Rings[4]
+	local a = k / 14 * 2 * math.pi + 0.2
+	local r = (ring.inner + ring.outer) / 2 + (if k % 2 == 0 then 22 else -22)
+	local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+	local c = blob("BounceCloud", Vector3.new(9, 2.4, 9), CFrame.new(at + Vector3.new(0, 0.9, 0)), Color3.fromRGB(255, 240, 250), clouds)
+	c.CanCollide = false
+	blob("CloudPuff", Vector3.new(5, 2.6, 5), CFrame.new(at + Vector3.new(2, 1.6, 1)), Color3.fromRGB(255, 225, 245), clouds).CanCollide = false
+	table.insert(blocked, { pos = flat(at), r = 7 })
 end
 
 -- One big landmark in each ring, twice: a barn, a sandcastle, an igloo, a cupcake
@@ -392,6 +430,11 @@ for i, ring in Config.Rings do
 		local r = (ring.inner + ring.outer) / 2
 		landmark(i, Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r), props)
 	end
+end
+
+-- Pads in a plot: the spot name and what it sells
+local function padKind(name: string): string
+	return if name == "nestUp" then "nest" elseif name == "eggPad" then "egg" elseif name == "decoPad" then "deco" else name
 end
 
 -- Zoo plots around the hub
@@ -443,10 +486,24 @@ for i = 1, Config.MaxPlayers do
 	part({ Name = "PotCoins", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 5.2, 5.2), CFrame = potCf * CFrame.new(0, 3.75, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 210, 60), Material = Enum.Material.Metal, CanCollide = false, Parent = model })
 	part({ Name = "PotPad", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 11, 11), CFrame = potCf * CFrame.new(0, 0.35, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 225, 120), CanCollide = false, Parent = model })
 	-- Upgrade pads
-	for _, name in { "basket", "shoes", "nestUp", "eggPad" } do
-		local pad = part({ Name = "Pad_" .. name, Size = Vector3.new(7, 0.5, 7), CFrame = cf * CFrame.new(SPOT[name] + Vector3.new(0, 0.45, 0)), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = model })
-		pad:SetAttribute("Upgrade", if name == "nestUp" then "nest" elseif name == "eggPad" then "egg" else name)
+	local PAD_RIM = { basket = Color3.fromRGB(255, 190, 50), shoes = Color3.fromRGB(90, 170, 255), nestUp = Color3.fromRGB(255, 140, 180), eggPad = Color3.fromRGB(150, 110, 255), decoPad = Color3.fromRGB(110, 210, 130) }
+	for _, name in { "basket", "shoes", "nestUp", "eggPad", "decoPad" } do
+		local at = cf * CFrame.new(SPOT[name])
+		part({ Name = "PadRim", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 7.6, 7.6), CFrame = at * CFrame.new(0, 0.42, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = PAD_RIM[name], CanCollide = false, Parent = model })
+		local pad = part({ Name = "Pad_" .. name, Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 6.4, 6.4), CFrame = at * CFrame.new(0, 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = model })
+		pad:SetAttribute("Upgrade", padKind(name))
 	end
+	-- Four pens, one per ring, in that ring's colors, and a gold pedestal for the secret one
+	for r, penCenter in SPOT.pens do
+		local ring = Config.Rings[r]
+		local penCf = cf * CFrame.new(penCenter)
+		local w, d = Config.PenSize.X, Config.PenSize.Y
+		part({ Name = "PenFloor", Size = Vector3.new(w, 0.2, d), CFrame = penCf * CFrame.new(0, 0.48, 0), Color = ring.ground, Material = Enum.Material.SmoothPlastic, CanCollide = false, Parent = model })
+		for _, side in { { Vector3.new(0, 0, -d / 2), Vector3.new(w, 1.2, 0.3) }, { Vector3.new(0, 0, d / 2), Vector3.new(w, 1.2, 0.3) }, { Vector3.new(-w / 2, 0, 0), Vector3.new(0.3, 1.2, d) }, { Vector3.new(w / 2, 0, 0), Vector3.new(0.3, 1.2, d) } } do
+			part({ Name = "PenFence", Size = side[2], CFrame = penCf * CFrame.new(side[1] + Vector3.new(0, 1.0, 0)), Color = ring.accent, CanCollide = false, Parent = model })
+		end
+	end
+	part({ Name = "Pedestal", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 4, 4), CFrame = cf * CFrame.new(SPOT.pedestal + Vector3.new(0, 0.9, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 205, 60), Material = Enum.Material.Metal, CanCollide = false, Parent = model })
 	-- A big balloon in the zoo color and a sign for the name
 	local balloon = part({ Name = "Balloon", Size = Vector3.new(9, 10.5, 9), CFrame = cf * CFrame.new(15, 26, 15), Color = PLOT_COLORS[i], CanCollide = false, Parent = model })
 	local bm = Instance.new("SpecialMesh")
@@ -476,6 +533,7 @@ type Profile = {
 	day: number,
 	streak: number,
 	savedAt: number,
+	deco: number?,
 	lock: any?,
 }
 local function newProfile(): Profile
@@ -684,6 +742,7 @@ local function updateNest(s: State)
 	end
 	s.plot.model:SetAttribute("Nest", HttpService:JSONEncode(list))
 	s.plot.model:SetAttribute("NestProgress", s.progress)
+	s.plot.model:SetAttribute("NestTime", s.hatchTime)
 end
 
 local function ringsOpen(p: Profile): number
@@ -698,6 +757,57 @@ end
 
 -- Recent egg pad buys make the next one dearer; the extra fades over a minute
 local eggBuys: { [number]: { n: number, at: number } } = {}
+-- Zoo decorations, one more for each level of the 🎪 pad
+local DECO_SPOTS = { Vector3.new(-19, 0, -8), Vector3.new(19, 0, -19), Vector3.new(-19, 0, 13), Vector3.new(20, 0, 20), Vector3.new(-8, 0, 20.5),
+	Vector3.new(6, 0, -18), Vector3.new(19, 0, 9), Vector3.new(-19, 0, 3), Vector3.new(6, 0, 20.5), Vector3.new(-6, 0, -18) }
+local function buildDeco(plot: Plot, level: number)
+	local old = plot.model:FindFirstChild("Deco")
+	if old then
+		old:Destroy()
+	end
+	local f = Instance.new("Folder")
+	f.Name = "Deco"
+	f.Parent = plot.model
+	local colors = { Color3.fromRGB(255, 120, 160), Color3.fromRGB(255, 210, 70), Color3.fromRGB(110, 200, 255), Color3.fromRGB(150, 230, 120), Color3.fromRGB(190, 140, 255) }
+	for i = 1, math.min(level, #DECO_SPOTS) do
+		local at = plot.cf * CFrame.new(DECO_SPOTS[i])
+		local c = colors[(i - 1) % #colors + 1]
+		local kind = (i - 1) % 5
+		if kind == 0 then
+			-- A round tree with fruit
+			part({ Name = "DecoTrunk", Size = Vector3.new(1.2, 5, 1.2), CFrame = at * CFrame.new(0, 2.5, 0), Color = Color3.fromRGB(140, 95, 60), Parent = f })
+			blob("DecoLeaves", Vector3.new(5.5, 5, 5.5), at * CFrame.new(0, 6.5, 0), Color3.fromRGB(90, 190, 80), f, Enum.Material.Grass)
+			for k = 0, 4 do
+				part({ Name = "Fruit", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.8, CFrame = at * CFrame.new(math.cos(k * 1.3) * 2.4, 6 + (k % 2), math.sin(k * 1.3) * 2.4), Color = c, CanCollide = false, Parent = f })
+			end
+		elseif kind == 1 then
+			-- A little fountain
+			part({ Name = "DecoBowl", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.4, 5, 5), CFrame = at * CFrame.new(0, 0.7, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(235, 235, 245), Parent = f })
+			part({ Name = "DecoWater", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 4.2, 4.2), CFrame = at * CFrame.new(0, 1.35, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(90, 190, 240), Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false, Parent = f })
+			blob("DecoTop", Vector3.new(1.6, 2.4, 1.6), at * CFrame.new(0, 2.6, 0), c, f)
+		elseif kind == 2 then
+			-- A slide
+			part({ Name = "DecoLadder", Size = Vector3.new(2, 5, 0.4), CFrame = at * CFrame.new(0, 2.5, 1.5), Color = c, Parent = f })
+			part({ Class = "WedgePart", Name = "DecoSlide", Size = Vector3.new(2, 5, 5), CFrame = at * CFrame.new(0, 2.5, -1) * CFrame.Angles(0, math.pi, 0), Color = Color3.fromRGB(255, 220, 80), Parent = f })
+		elseif kind == 3 then
+			-- A balloon bunch
+			for k = 0, 4 do
+				local b = blob("DecoBalloon", Vector3.new(1.8, 2.2, 1.8), at * CFrame.new(math.cos(k * 1.26) * 1.2, 7 + (k % 2), math.sin(k * 1.26) * 1.2), colors[k + 1], f)
+				b.CanCollide = false
+			end
+			part({ Name = "DecoString", Size = Vector3.new(0.15, 6.5, 0.15), CFrame = at * CFrame.new(0, 3.2, 0), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = f })
+		else
+			-- A golden egg statue
+			part({ Name = "DecoBase", Size = Vector3.new(3, 1, 3), CFrame = at * CFrame.new(0, 0.5, 0), Color = Color3.fromRGB(255, 255, 255), Parent = f })
+			blob("DecoEgg", Vector3.new(2.6, 3.4, 2.6), at * CFrame.new(0, 2.7, 0), Color3.fromRGB(255, 205, 60), f, Enum.Material.Metal)
+		end
+	end
+end
+
+local function decoPrice(p: Profile): number?
+	return Config.DecoPrices[(p.deco or 0) + 1]
+end
+
 local function eggPrice(p: Profile, player: Player?): number
 	local base = Config.Rings[ringsOpen(p)].income * Config.EggPrice
 	local b = player and eggBuys[player.UserId]
@@ -718,6 +828,7 @@ local function updateStats(s: State)
 	player:SetAttribute("NestLevel", p.up.nest)
 	player:SetAttribute("Rings", ringsOpen(p))
 	player:SetAttribute("EggPrice", eggPrice(p, player))
+	player:SetAttribute("DecoPrice", decoPrice(p) or 0)
 	player:SetAttribute("Streak", p.streak)
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -883,6 +994,17 @@ local function pickAnimal(ringIndex: number, minRarity: number): string
 	return pool[#pool].a.id
 end
 
+-- An animal from the open rings the player does not have yet, or nil
+local function missingAnimal(p: Profile): string?
+	local open = ringsOpen(p)
+	for _, a in Config.Animals do
+		if a.ring <= open and a.rarity <= 4 and not p.zoo[a.id] then
+			return a.id
+		end
+	end
+	return nil
+end
+
 local function broadcastRare(s: State, id: string, mutation: number)
 	local a = Config.AnimalById[id]
 	if a.rarity >= 4 or mutation == 2 then
@@ -901,6 +1023,8 @@ local function hatch(s: State)
 		id = "Pianka"
 	elseif p.hatched == 0 then
 		id = "Chick"
+	elseif (egg.k == "gift" or egg.k == "gift7") and missingAnimal(p) then
+		id = missingAnimal(p) :: string
 	elseif egg.k == "big3" or egg.k == "big2" or egg.k == "gift7" then
 		id = pickAnimal(egg.r, 4)
 	elseif egg.k == "big1" then
@@ -997,13 +1121,13 @@ local function finishBig()
 		local root = rootOf(player)
 		local near = root ~= nil and (flat(root.Position) - flat(b.pos)).Magnitude < 40
 		if b.who[player] then
-			toNest(s, { { r = b.ring, m = if tier >= 3 then 1 else 0, k = "big" .. tier } })
+			toNest(s, { { r = ringsOpen(s.profile), m = if tier >= 3 then 1 else 0, k = "big" .. tier } })
 			event:FireClient(player, "bigprize", tier, b.ring)
 		elseif near then
-			toNest(s, { { r = b.ring, m = 0, k = "big1" } })
+			toNest(s, { { r = ringsOpen(s.profile), m = 0, k = "big1" } })
 			event:FireClient(player, "bigprize", 1, b.ring)
 		elseif tier > 0 then
-			toNest(s, { { r = b.ring, m = 0, k = "egg" } })
+			toNest(s, { { r = ringsOpen(s.profile), m = 0, k = "egg" } })
 			event:FireClient(player, "bigprize", 0, b.ring)
 		end
 	end
@@ -1332,6 +1456,7 @@ local function onPlayer(player: Player)
 		end
 	end
 	s.hatchTime = if p.hatched == 0 then Config.FirstHatchTime else hatchSeconds(p)
+	buildDeco(plot, p.deco or 0)
 	updateNest(s)
 	updateCarry(s)
 	updateStats(s)
@@ -1360,6 +1485,10 @@ local function onLeave(player: Player)
 	m:SetAttribute("Nest", "[]")
 	m:SetAttribute("Pot", 0)
 	m:SetAttribute("NestProgress", 0)
+	local deco = m:FindFirstChild("Deco")
+	if deco then
+		deco:Destroy()
+	end
 	if big then
 		big.who[player] = nil
 	end
@@ -1469,6 +1598,23 @@ end)
 -- The main loop: pickups, nest, pot, pads, Big Egg, runaway and Pianka
 local function tryBuy(s: State, upgrade: string)
 	local p = s.profile
+	if upgrade == "deco" then
+		local price = decoPrice(p)
+		if not price then
+			event:FireClient(s.player, "buy", upgrade, false, true)
+			return
+		end
+		if p.coins < price then
+			event:FireClient(s.player, "buy", upgrade, false, false)
+			return
+		end
+		p.coins -= price
+		p.deco = (p.deco or 0) + 1
+		buildDeco(s.plot, p.deco)
+		updateStats(s)
+		event:FireClient(s.player, "buy", upgrade, true, false)
+		return
+	end
 	if upgrade == "egg" then
 		local price = eggPrice(p, s.player)
 		if p.coins < price then
@@ -1532,8 +1678,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 			s.progress += dt / math.max(0.2, s.hatchTime)
 			if s.progress >= 1 then
 				hatch(s)
-			elseif tick then
-				s.plot.model:SetAttribute("NestProgress", s.progress)
 			end
 		end
 		-- Eggs that waited too long fade away, new ones fall
@@ -1606,14 +1750,20 @@ RunService.Heartbeat:Connect(function(dt: number)
 				end
 				continue
 			end
-			if t >= e.land - Config.AirCatchWindow and (flat(e.pos) - here).Magnitude < Config.EggReach and pos.Y - e.pos.Y < 9 then
-				local air = e.fall > 0 and t < e.land + 0.15
+			local eggY = e.pos.Y
+			if t < e.land and e.fall > 0 then
+				local k = math.clamp((e.land - t) / e.fall, 0, 1)
+				eggY += Config.EggFallHeight * k * k
+			end
+			local sky = t < e.land and pos.Y - e.pos.Y > 8 and math.abs(pos.Y - eggY) < 6 and (flat(e.pos) - here).Magnitude < Config.EggReach + 1.5
+			if sky or (t >= e.land - Config.AirCatchWindow and (flat(e.pos) - here).Magnitude < Config.EggReach and pos.Y - e.pos.Y < 9) then
+				local air = sky or (e.fall > 0 and t < e.land + 0.15)
 				local m = e.m
-				if air and m == 0 and rng:NextNumber() < Config.AirCatchGoldenChance then
+				if air and m == 0 and rng:NextNumber() < (if sky then Config.SkyCatchGoldenChance else Config.AirCatchGoldenChance) then
 					m = 1
 				end
 				table.insert(s.carry, { r = e.r, m = m, k = e.k })
-				removeEgg(s, i, if air then "air" else "caught")
+				removeEgg(s, i, if air and m == 1 then "airgold" elseif air then "air" else "caught")
 				updateCarry(s)
 			end
 		end
@@ -1642,10 +1792,10 @@ RunService.Heartbeat:Connect(function(dt: number)
 			end
 			-- Upgrade pads: stand still on one for a moment
 			local onPad: string? = nil
-			for _, name in { "basket", "shoes", "nestUp", "eggPad" } do
+			for _, name in { "basket", "shoes", "nestUp", "eggPad", "decoPad" } do
 				local spot = SPOT[name]
 				if math.abs(localPos.X - spot.X) < 3.6 and math.abs(localPos.Z - spot.Z) < 3.6 then
-					onPad = if name == "nestUp" then "nest" elseif name == "eggPad" then "egg" else name
+					onPad = padKind(name)
 				end
 			end
 			if onPad ~= s.pad then
