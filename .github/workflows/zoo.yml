@@ -1,0 +1,108 @@
+name: Publish Catch an Egg
+
+on:
+  workflow_dispatch:
+    inputs:
+      make_public:
+        description: Make the game public
+        type: boolean
+        default: false
+  push:
+    branches: [claude/roblox-forest-cat-game-qr4nzd]
+    paths: [zoo/**, tools/roblox.py, .github/workflows/zoo.yml]
+
+permissions:
+  contents: write
+
+concurrency: zoo
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ROBLOX_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Playtest with bots
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/lune.zip" https://github.com/lune-org/lune/releases/download/v0.8.9/lune-0.8.9-linux-x86_64.zip
+          unzip -o "$RUNNER_TEMP/lune.zip" -d "$RUNNER_TEMP"
+          cd zoo && "$RUNNER_TEMP/lune" run tests/zoo.spec.luau | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Get Rojo
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/rojo.zip" https://github.com/rojo-rbx/rojo/releases/download/v7.4.4/rojo-7.4.4-linux-x86_64.zip
+          unzip -o "$RUNNER_TEMP/rojo.zip" -d "$RUNNER_TEMP"
+
+      - name: Upload sounds
+        if: env.HAS_KEY == 'true'
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py audio | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build place
+        id: build
+        run: |
+          if ! git diff --quiet zoo/src/shared/Config.luau; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add zoo/src/shared/Config.luau
+            git commit -m "Set uploaded Catch an Egg sound ids"
+            git pull --rebase origin "$GITHUB_REF_NAME"
+            git push
+          fi
+          python3 zoo/tools/publish.py refs
+          printf 'return "v%s %s"\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > zoo/src/shared/Version.luau
+          "$RUNNER_TEMP/rojo" build zoo/default.project.json -o zoo/CatchAnEgg.rbxlx
+          echo "ready=$(python3 zoo/tools/publish.py ready)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the place file
+        uses: actions/upload-artifact@v4
+        with:
+          name: CatchAnEgg-place
+          path: zoo/CatchAnEgg.rbxlx
+
+      - name: Let the game use its sounds
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes'
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py grant | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish place
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes'
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py publish | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Restart servers
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes'
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py restart | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Game name
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes'
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py name | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Make public
+        if: env.HAS_KEY == 'true' && steps.build.outputs.ready == 'yes' && inputs.make_public
+        continue-on-error: true
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: python3 zoo/tools/publish.py public | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Game status
+        if: steps.build.outputs.ready == 'yes'
+        continue-on-error: true
+        run: python3 zoo/tools/publish.py status | tee -a "$GITHUB_STEP_SUMMARY"

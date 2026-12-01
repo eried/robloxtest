@@ -1,0 +1,1299 @@
+-- Catch an Egg! The island, the eggs, the zoos and the saves
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+
+local event = Instance.new("RemoteEvent")
+event.Name = "ZooEvent"
+event.Parent = ReplicatedStorage
+
+local rng = Random.new()
+local function now(): number
+	return workspace:GetServerTimeNow()
+end
+
+local JOB = "studio"
+pcall(function()
+	if game.JobId ~= nil and game.JobId ~= "" then
+		JOB = game.JobId
+	end
+end)
+
+workspace:SetAttribute("GameName", Config.GameName)
+
+-- World
+local world = Instance.new("Folder")
+world.Name = "World"
+world.Parent = workspace
+
+local function part(props: { [string]: any }): BasePart
+	local class = props.Class or "Part"
+	local p = Instance.new(class) :: BasePart
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in props do
+		if k ~= "Class" and k ~= "Parent" and k ~= "Shape" then
+			(p :: any)[k] = v
+		end
+	end
+	if props.Shape then
+		(p :: any).Shape = props.Shape
+	end
+	p.Parent = props.Parent or world
+	return p
+end
+
+local function folder(name: string, parent: Instance?): Folder
+	local f = Instance.new("Folder")
+	f.Name = name
+	f.Parent = parent or world
+	return f
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- Ground discs: the farthest ring first, each nearer one sits a bit higher
+local GROUND_Y = { 1.6, 1.2, 0.8, 0.4, 0 }
+local function groundY(r: number): number
+	if r < Config.HomeRadius then
+		return GROUND_Y[1]
+	end
+	for i, ring in Config.Rings do
+		if r < ring.outer then
+			return GROUND_Y[i + 1]
+		end
+	end
+	return 0
+end
+
+local function disc(name: string, radius: number, top: number, color: Color3, material: Enum.Material?)
+	part({
+		Name = name,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(4, radius * 2, radius * 2),
+		CFrame = CFrame.new(0, top - 2, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = color,
+		Material = material or Enum.Material.Grass,
+	})
+end
+
+part({ Name = "Sea", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2, 2048, 2048), CFrame = CFrame.new(0, -1.6, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(70, 170, 230), Material = Enum.Material.Glass, Transparency = 0.15, CanCollide = false })
+for i = #Config.Rings, 1, -1 do
+	local ring = Config.Rings[i]
+	local mat = ({ Enum.Material.Grass, Enum.Material.Sand, Enum.Material.Snow, Enum.Material.SmoothPlastic })[i]
+	disc(ring.name .. "Ground", ring.outer, GROUND_Y[i + 1], ring.ground, mat)
+end
+disc("HomeGround", Config.HomeRadius, GROUND_Y[1], Color3.fromRGB(150, 215, 110), Enum.Material.Grass)
+disc("Plaza", Config.HubRadius, GROUND_Y[1] + 0.1, Color3.fromRGB(240, 230, 210), Enum.Material.SmoothPlastic)
+
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "Spawn"
+spawn.Anchored = true
+spawn.Size = Vector3.new(8, 0.4, 8)
+spawn.CFrame = CFrame.new(0, 0.45, 0)
+spawn.Transparency = 1
+spawn.CanCollide = false
+spawn.Neutral = true
+spawn.Duration = 0
+spawn.Parent = world
+
+-- The hub: a fountain with a giant golden egg on top
+part({ Name = "Fountain", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2, 22, 22), CFrame = CFrame.new(0, 1.2, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(230, 225, 215) })
+part({ Name = "Water", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 19, 19), CFrame = CFrame.new(0, 2.1, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(90, 190, 240), Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false })
+local statue = part({ Name = "GoldenEgg", Size = Vector3.new(7, 9, 7), CFrame = CFrame.new(0, 7, 0), Color = Color3.fromRGB(255, 205, 60), Material = Enum.Material.Metal })
+local statueMesh = Instance.new("SpecialMesh")
+statueMesh.MeshType = Enum.MeshType.Sphere
+statueMesh.Parent = statue
+
+-- Fences between rings with four gates each, and a bounce pad home outside every gate
+local GATE_ANGLES = { math.rad(22.5), math.rad(112.5), math.rad(202.5), math.rad(292.5) }
+local GATE_WIDTH = 18
+local FENCE_H = 10
+local gates = folder("Gates")
+local pads = folder("BouncePads")
+local fenceStyle = {
+	{ Color3.fromRGB(70, 160, 70), Enum.Material.Grass },
+	{ Color3.fromRGB(190, 150, 100), Enum.Material.Wood },
+	{ Color3.fromRGB(190, 230, 255), Enum.Material.Ice },
+	{ Color3.fromRGB(255, 120, 160), Enum.Material.SmoothPlastic },
+}
+local function angleGap(a: number, b: number): number
+	local d = (a - b) % (2 * math.pi)
+	return math.min(d, 2 * math.pi - d)
+end
+local function fenceRing(r: number, style: { any }, withGates: boolean, height: number, invisible: boolean?)
+	local seg = 20
+	local count = math.ceil(2 * math.pi * r / seg)
+	local half = (GATE_WIDTH / 2 + seg / 2) / r
+	for k = 0, count - 1 do
+		local a = (k + 0.5) / count * 2 * math.pi
+		local open = false
+		if withGates then
+			for _, g in GATE_ANGLES do
+				if angleGap(a, g) < half then
+					open = true
+				end
+			end
+		end
+		if not open then
+			local pos = Vector3.new(math.cos(a) * r, height / 2, math.sin(a) * r)
+			part({
+				Name = "Fence",
+				Size = Vector3.new(2 * math.pi * r / count + 0.6, height, 2),
+				CFrame = CFrame.lookAt(pos, Vector3.new(0, height / 2, 0)),
+				Color = style[1],
+				Material = style[2],
+				Transparency = if invisible then 1 else 0,
+				Parent = gates,
+			})
+		end
+	end
+end
+for i = 1, #Config.Rings - 1 do
+	local r = Config.Rings[i].outer
+	fenceRing(r, fenceStyle[i], true, FENCE_H)
+	for g, a in GATE_ANGLES do
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local at = dir * r
+		-- The gate arch; the locked bar is made by each player's own game
+		local cf = CFrame.lookAt(at + Vector3.new(0, FENCE_H / 2, 0), at + dir + Vector3.new(0, FENCE_H / 2, 0))
+		for _, x in { -GATE_WIDTH / 2 - 1, GATE_WIDTH / 2 + 1 } do
+			part({ Name = "Post", Size = Vector3.new(2.4, FENCE_H + 4, 2.4), CFrame = cf * CFrame.new(x, 2, 0), Color = Color3.fromRGB(255, 255, 255), Parent = gates })
+		end
+		local gate = part({ Name = "GateTop", Size = Vector3.new(GATE_WIDTH + 4.8, 2, 2.6), CFrame = cf * CFrame.new(0, FENCE_H / 2 + 3, 0), Color = Config.Rings[i + 1].ground, Parent = gates })
+		gate:SetAttribute("Ring", i + 1)
+		gate:SetAttribute("Gate", g)
+		-- Bounce pad home, just outside the gate
+		local padPos = dir * (r + 12)
+		local pad = part({ Name = "BouncePad", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.8, 7, 7), CFrame = CFrame.new(padPos + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 90, 160), Material = Enum.Material.Neon, CanCollide = false, Parent = pads })
+		pad:SetAttribute("Ring", i + 1)
+	end
+end
+-- The edge of the island
+fenceRing(Config.Rings[#Config.Rings].outer, fenceStyle[4], false, 4)
+fenceRing(Config.Rings[#Config.Rings].outer + 3, fenceStyle[4], false, 60, true)
+
+-- Props: trees, palms, snowmen and lollipops. Eggs never land on them
+local props = folder("Props")
+local blocked: { { pos: Vector3, r: number } } = {}
+local propRng = Random.new(42)
+local function blob(name: string, size: Vector3, cf: CFrame, color: Color3, parent: Instance, material: Enum.Material?): BasePart
+	local p = part({ Name = name, Size = size, CFrame = cf, Color = color, Material = material or Enum.Material.SmoothPlastic, CanCollide = false, Parent = parent })
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = Enum.MeshType.Sphere
+	m.Parent = p
+	return p
+end
+local PROP: { (Vector3, Instance) -> number } = {
+	function(at, parent) -- Meadow: round trees and flowers
+		local h = propRng:NextNumber(6, 9)
+		part({ Name = "Trunk", Size = Vector3.new(1.6, h, 1.6), CFrame = CFrame.new(at + Vector3.new(0, h / 2, 0)), Color = Color3.fromRGB(140, 95, 60), Material = Enum.Material.Wood, Parent = parent })
+		blob("Leaves", Vector3.new(9, 8, 9), CFrame.new(at + Vector3.new(0, h + 2.5, 0)), Color3.fromRGB(80, 180, 70), parent, Enum.Material.Grass)
+		blob("Leaves", Vector3.new(6, 5, 6), CFrame.new(at + Vector3.new(2, h + 5, 1)), Color3.fromRGB(100, 200, 80), parent, Enum.Material.Grass)
+		return 3
+	end,
+	function(at, parent) -- Beach: palms and umbrellas
+		if propRng:NextNumber() < 0.6 then
+			local h = propRng:NextNumber(10, 14)
+			part({ Name = "Trunk", Size = Vector3.new(1.4, h, 1.4), CFrame = CFrame.new(at + Vector3.new(0, h / 2, 0)) * CFrame.Angles(0, 0, math.rad(6)), Color = Color3.fromRGB(170, 130, 80), Material = Enum.Material.Wood, Parent = parent })
+			for k = 0, 4 do
+				local a = k * math.pi * 2 / 5
+				blob("Leaf", Vector3.new(8, 0.8, 2.4), CFrame.new(at + Vector3.new(math.cos(a) * 3.5 - 0.6, h + 0.2, math.sin(a) * 3.5)) * CFrame.Angles(0, -a, math.rad(-18)), Color3.fromRGB(60, 170, 80), parent)
+			end
+			return 2.5
+		end
+		local colors = { Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 220, 80), Color3.fromRGB(80, 170, 255) }
+		part({ Name = "Pole", Size = Vector3.new(0.4, 7, 0.4), CFrame = CFrame.new(at + Vector3.new(0, 3.5, 0)), Color = Color3.fromRGB(240, 240, 240), Parent = parent })
+		blob("Umbrella", Vector3.new(10, 2.4, 10), CFrame.new(at + Vector3.new(0, 7, 0)), colors[propRng:NextInteger(1, 3)], parent)
+		return 2
+	end,
+	function(at, parent) -- Snow: pines and snowmen
+		if propRng:NextNumber() < 0.65 then
+			local h = propRng:NextNumber(10, 15)
+			part({ Name = "Trunk", Size = Vector3.new(1.4, 3, 1.4), CFrame = CFrame.new(at + Vector3.new(0, 1.5, 0)), Color = Color3.fromRGB(120, 85, 55), Parent = parent })
+			for k = 0, 2 do
+				local w = 8 - k * 2.2
+				part({ Class = "Part", Name = "Pine", Shape = Enum.PartType.Cylinder, Size = Vector3.new(h / 3, w, w), CFrame = CFrame.new(at + Vector3.new(0, 3 + k * h / 4 + h / 6, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(40, 120 + k * 15, 80), Parent = parent })
+				blob("SnowCap", Vector3.new(w * 0.9, 1, w * 0.9), CFrame.new(at + Vector3.new(0, 3 + k * h / 4 + h / 3, 0)), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Snow)
+			end
+			return 3
+		end
+		blob("Snowball", Vector3.new(5, 4.6, 5), CFrame.new(at + Vector3.new(0, 2.2, 0)), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Snow)
+		blob("Snowball", Vector3.new(3.6, 3.4, 3.6), CFrame.new(at + Vector3.new(0, 5.6, 0)), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Snow)
+		blob("Snowhead", Vector3.new(2.6, 2.6, 2.6), CFrame.new(at + Vector3.new(0, 8.2, 0)), Color3.fromRGB(250, 252, 255), parent, Enum.Material.Snow)
+		blob("Carrot", Vector3.new(0.5, 0.5, 1.6), CFrame.new(at + Vector3.new(0, 8.2, -1.6)), Color3.fromRGB(255, 140, 40), parent)
+		return 2.5
+	end,
+	function(at, parent) -- Candy: lollipops and candy canes
+		local colors = { Color3.fromRGB(255, 100, 160), Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 210, 90), Color3.fromRGB(170, 120, 255) }
+		local h = propRng:NextNumber(8, 12)
+		part({ Name = "Stick", Size = Vector3.new(0.8, h, 0.8), CFrame = CFrame.new(at + Vector3.new(0, h / 2, 0)), Color = Color3.fromRGB(255, 250, 245), Parent = parent })
+		local pop = part({ Name = "Lollipop", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 7, 7), CFrame = CFrame.new(at + Vector3.new(0, h + 2.5, 0)), Color = colors[propRng:NextInteger(1, 4)], CanCollide = false, Parent = parent })
+		pop:SetAttribute("Spin", true)
+		part({ Name = "Swirl", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.3, 4, 4), CFrame = CFrame.new(at + Vector3.new(0, h + 2.5, 0)), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = parent })
+		return 2
+	end,
+}
+for i, ring in Config.Rings do
+	local f = folder(ring.name, props)
+	local count = math.floor((ring.outer ^ 2 - ring.inner ^ 2) / 1300)
+	for _ = 1, count do
+		local a = propRng:NextNumber(0, 2 * math.pi)
+		local r = propRng:NextNumber(ring.inner + 12, ring.outer - 12)
+		local at = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+		local nearGate = false
+		for _, g in GATE_ANGLES do
+			if angleGap(a, g) < 0.12 then
+				nearGate = true
+			end
+		end
+		if not nearGate then
+			local radius = PROP[i](at, f)
+			table.insert(blocked, { pos = flat(at), r = radius + 2.5 })
+		end
+	end
+end
+
+-- Zoo plots around the hub
+local plotsFolder = folder("Plots")
+local PLOT_COLORS = {
+	Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(255, 220, 70), Color3.fromRGB(100, 210, 100),
+	Color3.fromRGB(70, 190, 230), Color3.fromRGB(90, 120, 255), Color3.fromRGB(180, 110, 255), Color3.fromRGB(255, 120, 200),
+}
+local SPOT = Config.Spots
+type Plot = { index: number, cf: CFrame, model: Model, owner: Player? }
+local plots: { Plot } = {}
+for i = 1, Config.MaxPlayers do
+	local a = (i - 1) / Config.MaxPlayers * 2 * math.pi
+	local center = Vector3.new(math.cos(a), 0, math.sin(a)) * Config.PlotRing
+	local cf = CFrame.lookAt(center + Vector3.new(0, GROUND_Y[1], 0), center * 2 + Vector3.new(0, GROUND_Y[1], 0))
+	local model = Instance.new("Model")
+	model.Name = "Plot" .. i
+	model:SetAttribute("Index", i)
+	model:SetAttribute("Color", PLOT_COLORS[i])
+	model:SetAttribute("Owner", 0)
+	model:SetAttribute("Zoo", "[]")
+	model:SetAttribute("Nest", "[]")
+	model:SetAttribute("NestProgress", 0)
+	model:SetAttribute("Pot", 0)
+	local half = Config.PlotSize / 2
+	local floor = part({ Name = "Floor", Size = Vector3.new(Config.PlotSize, 0.4, Config.PlotSize), CFrame = cf * CFrame.new(0, 0.2, 0), Color = Color3.fromRGB(200, 235, 170), Parent = model })
+	model.PrimaryPart = floor
+	-- A low fence with a wide way in at the front and the back
+	for _, side in { { Vector3.new(-half, 0, 0), Vector3.new(0.8, 2, Config.PlotSize) }, { Vector3.new(half, 0, 0), Vector3.new(0.8, 2, Config.PlotSize) } } do
+		part({ Name = "Rail", Size = side[2], CFrame = cf * CFrame.new(side[1] + Vector3.new(0, 1.4, 0)), Color = PLOT_COLORS[i], Parent = model })
+	end
+	for _, z in { -half, half } do
+		for _, x in { -half + 7, half - 7 } do
+			part({ Name = "Rail", Size = Vector3.new(14, 2, 0.8), CFrame = cf * CFrame.new(x, 1.4, z), Color = PLOT_COLORS[i], Parent = model })
+		end
+	end
+	-- The nest
+	local nestCf = cf * CFrame.new(SPOT.nest)
+	part({ Name = "NestBase", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.8, 10, 10), CFrame = nestCf * CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(220, 180, 90), Material = Enum.Material.Fabric, CanCollide = false, Parent = model })
+	for k = 0, 11 do
+		local ang = k / 12 * 2 * math.pi
+		part({ Name = "Straw", Size = Vector3.new(2.6, 1.4, 1.2), CFrame = nestCf * CFrame.Angles(0, ang, 0) * CFrame.new(0, 1.2, -4.6) * CFrame.Angles(math.rad(-15), 0, 0), Color = Color3.fromRGB(235, 195, 100), Material = Enum.Material.Fabric, CanCollide = false, Parent = model })
+	end
+	-- The coin pot
+	local potCf = cf * CFrame.new(SPOT.pot)
+	part({ Name = "Pot", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3.4, 6, 6), CFrame = potCf * CFrame.new(0, 1.9, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(230, 160, 40), Material = Enum.Material.Metal, CanCollide = false, Parent = model })
+	part({ Name = "PotRim", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 6.6, 6.6), CFrame = potCf * CFrame.new(0, 3.5, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 200, 70), Material = Enum.Material.Metal, CanCollide = false, Parent = model })
+	part({ Name = "PotCoins", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 5.2, 5.2), CFrame = potCf * CFrame.new(0, 3.75, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 210, 60), Material = Enum.Material.Metal, CanCollide = false, Parent = model })
+	part({ Name = "PotPad", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 11, 11), CFrame = potCf * CFrame.new(0, 0.35, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(255, 225, 120), CanCollide = false, Parent = model })
+	-- Upgrade pads
+	for _, name in { "basket", "shoes", "nestUp" } do
+		local pad = part({ Name = "Pad_" .. name, Size = Vector3.new(7, 0.5, 7), CFrame = cf * CFrame.new(SPOT[name] + Vector3.new(0, 0.45, 0)), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = model })
+		pad:SetAttribute("Upgrade", if name == "nestUp" then "nest" else name)
+	end
+	-- A big balloon in the zoo color and a sign for the name
+	local balloon = part({ Name = "Balloon", Size = Vector3.new(9, 10.5, 9), CFrame = cf * CFrame.new(15, 26, 15), Color = PLOT_COLORS[i], CanCollide = false, Parent = model })
+	local bm = Instance.new("SpecialMesh")
+	bm.MeshType = Enum.MeshType.Sphere
+	bm.Parent = balloon
+	part({ Name = "String", Size = Vector3.new(0.2, 21, 0.2), CFrame = cf * CFrame.new(15, 10.5, 15), Color = Color3.fromRGB(255, 255, 255), CanCollide = false, Parent = model })
+	local sign = part({ Name = "Sign", Size = Vector3.new(12, 4, 0.6), CFrame = cf * CFrame.new(0, 5, -half - 1), Color = Color3.fromRGB(255, 255, 255), Parent = model })
+	part({ Name = "SignPost", Size = Vector3.new(0.8, 3.5, 0.8), CFrame = cf * CFrame.new(-5, 1.75, -half - 1), Color = Color3.fromRGB(255, 255, 255), Parent = model })
+	part({ Name = "SignPost", Size = Vector3.new(0.8, 3.5, 0.8), CFrame = cf * CFrame.new(5, 1.75, -half - 1), Color = Color3.fromRGB(255, 255, 255), Parent = model })
+	sign.Color = PLOT_COLORS[i]
+	model.Parent = plotsFolder
+	plots[i] = { index = i, cf = cf, model = model, owner = nil }
+end
+
+-- Saves
+type Carried = { r: number, m: number, k: string }
+type Profile = {
+	v: number,
+	coins: number,
+	pot: number,
+	hatched: number,
+	up: { basket: number, shoes: number, nest: number },
+	zoo: { [string]: { c: number, m: number } },
+	nest: { Carried },
+	day: number,
+	streak: number,
+	savedAt: number,
+	lock: any?,
+}
+local function newProfile(): Profile
+	return {
+		v = 1,
+		coins = 0,
+		pot = Config.StarterCoins,
+		hatched = 0,
+		up = { basket = 1, shoes = 1, nest = 1 },
+		zoo = {},
+		nest = {},
+		day = 0,
+		streak = 0,
+		savedAt = 0,
+	}
+end
+
+local store: any = nil
+pcall(function()
+	store = DataStoreService:GetDataStore(Config.StoreName)
+end)
+
+type Egg = { id: number, r: number, m: number, k: string, pos: Vector3, land: number, die: number, fall: number }
+type State = {
+	player: Player,
+	plot: Plot,
+	profile: Profile,
+	loaded: boolean,
+	eggs: { Egg },
+	carry: { Carried },
+	progress: number,
+	hatchTime: number,
+	lastTap: number,
+	pad: string?,
+	padSince: number,
+	padDone: boolean,
+	income: number,
+	nextEgg: number,
+	runaway: { points: { Vector3 }, start: number, step: number, r: number }?,
+	nextRunaway: number,
+	onEgg: boolean,
+	lastStomp: number,
+	saving: boolean,
+	lastSave: number,
+}
+local states: { [Player]: State } = {}
+
+local function profileKey(player: Player): string
+	return "u" .. player.UserId
+end
+
+local function loadProfile(player: Player): (Profile?, boolean)
+	if not store then
+		return newProfile(), false
+	end
+	for attempt = 1, 4 do
+		local seen: any = nil
+		local ok = pcall(function()
+			store:UpdateAsync(profileKey(player), function(old: any)
+				local p = old or newProfile()
+				if old and old.lock and old.lock.job ~= JOB and os.time() - (old.lock.t or 0) < Config.LockStale and attempt < 4 then
+					seen = false
+					return nil
+				end
+				p.lock = { job = JOB, t = os.time() }
+				seen = p
+				return p
+			end)
+		end)
+		if ok and seen then
+			return seen, true
+		end
+		if not player.Parent then
+			return nil, false
+		end
+		task.wait(if ok then 3 else attempt)
+	end
+	return nil, false
+end
+
+local function snapshot(s: State): Profile
+	local p = s.profile
+	local copy = table.clone(p)
+	copy.nest = table.clone(p.nest)
+	-- Eggs being carried go into the nest, nothing is lost when leaving
+	for _, c in s.carry do
+		table.insert(copy.nest, c)
+	end
+	copy.savedAt = os.time()
+	return copy
+end
+
+local function saveProfile(s: State, release: boolean)
+	if not s.loaded or not store or s.saving then
+		return
+	end
+	s.saving = true
+	local data = snapshot(s)
+	for attempt = 1, 3 do
+		local ok = pcall(function()
+			store:UpdateAsync(profileKey(s.player), function(old: any)
+				if old and old.lock and old.lock.job ~= JOB and os.time() - (old.lock.t or 0) < Config.LockStale then
+					return nil
+				end
+				data.lock = if release then nil else { job = JOB, t = os.time() }
+				return data
+			end)
+		end)
+		if ok then
+			break
+		end
+		task.wait(attempt * 2)
+	end
+	s.lastSave = os.clock()
+	s.saving = false
+end
+
+-- Player state on the screen
+local function levelOf(entry: { c: number, m: number }): number
+	return math.min(entry.c, 10)
+end
+
+local function updateZoo(s: State)
+	local list = {}
+	local income = 0
+	for _, a in Config.Animals do
+		local entry = s.profile.zoo[a.id]
+		if entry then
+			table.insert(list, { id = a.id, l = levelOf(entry), m = entry.m })
+			income += Config.income(a.id, levelOf(entry), entry.m)
+		end
+	end
+	s.income = income
+	s.plot.model:SetAttribute("Zoo", HttpService:JSONEncode(list))
+	s.player:SetAttribute("Income", income)
+end
+
+local function carryText(list: { Carried }): string
+	local parts = {}
+	for _, c in list do
+		table.insert(parts, c.r .. ":" .. c.m .. ":" .. c.k)
+	end
+	return table.concat(parts, ",")
+end
+
+local function updateCarry(s: State)
+	s.player:SetAttribute("Carry", carryText(s.carry))
+end
+
+local function updateNest(s: State)
+	local list = {}
+	for _, c in s.profile.nest do
+		table.insert(list, { r = c.r, m = c.m, k = c.k })
+	end
+	s.plot.model:SetAttribute("Nest", HttpService:JSONEncode(list))
+	s.plot.model:SetAttribute("NestProgress", s.progress)
+end
+
+local function ringsOpen(p: Profile): number
+	local open = 1
+	for i, ring in Config.Rings do
+		if p.hatched >= ring.gate then
+			open = math.max(open, i)
+		end
+	end
+	return open
+end
+
+local function updateStats(s: State)
+	local p = s.profile
+	local player = s.player
+	player:SetAttribute("Coins", math.floor(p.coins))
+	player:SetAttribute("Hatched", p.hatched)
+	player:SetAttribute("Basket", p.up.basket)
+	player:SetAttribute("Shoes", p.up.shoes)
+	player:SetAttribute("NestLevel", p.up.nest)
+	player:SetAttribute("Rings", ringsOpen(p))
+	player:SetAttribute("Streak", p.streak)
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		local coins = stats:FindFirstChild("💰") :: IntValue?
+		local hatched = stats:FindFirstChild("🐣") :: IntValue?
+		if coins then
+			coins.Value = math.floor(p.coins)
+		end
+		if hatched then
+			hatched.Value = p.hatched
+		end
+	end
+end
+
+local function basketSize(p: Profile): number
+	return Config.Upgrades.basket.values[p.up.basket]
+end
+
+local function walkSpeed(p: Profile): number
+	return Config.Upgrades.shoes.values[p.up.shoes]
+end
+
+local function hatchSeconds(p: Profile): number
+	return Config.Upgrades.nest.values[p.up.nest]
+end
+
+local function applySpeed(s: State)
+	local character = s.player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = walkSpeed(s.profile)
+	end
+end
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Eggs
+local nextEggId = 0
+local function eggMessage(e: Egg)
+	return { id = e.id, r = e.r, m = e.m, k = e.k, x = e.pos.X, y = e.pos.Y, z = e.pos.Z, land = e.land, die = e.die }
+end
+
+local function freeSpot(ringIndex: number, near: Vector3?): Vector3?
+	local ring = Config.Rings[ringIndex]
+	for _ = 1, 30 do
+		local r, a
+		if near and rng:NextNumber() < 0.6 then
+			-- Close to the player so they see eggs falling around them
+			local off = rng:NextUnitVector() * rng:NextNumber(12, 45)
+			local p = flat(near) + Vector3.new(off.X, 0, off.Z)
+			r = p.Magnitude
+			a = math.atan2(p.Z, p.X)
+		else
+			r = rng:NextNumber(ring.inner + 6, ring.outer - 6)
+			a = rng:NextNumber(0, 2 * math.pi)
+		end
+		if r > ring.inner + 5 and r < ring.outer - 5 then
+			local pos = Vector3.new(math.cos(a) * r, groundY(r), math.sin(a) * r)
+			local ok = true
+			for _, b in blocked do
+				if (b.pos - flat(pos)).Magnitude < b.r then
+					ok = false
+					break
+				end
+			end
+			for _, g in GATE_ANGLES do
+				local gp = Vector3.new(math.cos(g), 0, math.sin(g)) * ring.outer
+				if (gp - flat(pos)).Magnitude < 16 then
+					ok = false
+				end
+			end
+			if ok then
+				return pos
+			end
+		end
+	end
+	return nil
+end
+
+local function weatherMutation(): number
+	local w = workspace:GetAttribute("Weather")
+	if w and rng:NextNumber() < Config.WeatherMutationChance then
+		return if w == "rainbow" then 2 else 1
+	end
+	return 0
+end
+
+local function addEgg(s: State, ringIndex: number, pos: Vector3, fall: number, kind: string?, mutation: number?)
+	nextEggId += 1
+	local t = now()
+	local e: Egg = { id = nextEggId, r = ringIndex, m = mutation or weatherMutation(), k = kind or "egg", pos = pos, land = t + fall, die = t + fall + Config.EggLife, fall = fall }
+	table.insert(s.eggs, e)
+	event:FireClient(s.player, "egg", eggMessage(e))
+end
+
+local function spawnEgg(s: State)
+	local open = ringsOpen(s.profile)
+	-- The newest ring gets the most eggs, older rings still get some
+	local ringIndex = open
+	if open > 1 and rng:NextNumber() > 0.45 then
+		ringIndex = rng:NextInteger(1, open - 1)
+	end
+	local root = rootOf(s.player)
+	local near: Vector3? = nil
+	if root then
+		local r = flat(root.Position).Magnitude
+		for i, ring in Config.Rings do
+			if r >= ring.inner and r < ring.outer and i <= open then
+				ringIndex = i
+				near = root.Position
+			end
+		end
+	end
+	local pos = freeSpot(ringIndex, near)
+	if pos then
+		addEgg(s, ringIndex, pos, Config.EggFallTime + rng:NextNumber(0, 0.6))
+	end
+end
+
+local function removeEgg(s: State, index: number, how: string)
+	local e = table.remove(s.eggs, index)
+	if e then
+		event:FireClient(s.player, "gone", e.id, how)
+	end
+end
+
+-- Hatching
+local function pickAnimal(ringIndex: number, minRarity: number): string
+	local total = 0
+	local pool = {}
+	for _, a in Config.Animals do
+		if a.ring == ringIndex and a.rarity <= 4 and a.rarity >= minRarity then
+			local w = Config.Rarity[a.rarity].odds
+			total += w
+			table.insert(pool, { a = a, w = w })
+		end
+	end
+	local roll = rng:NextNumber(0, total)
+	for _, it in pool do
+		roll -= it.w
+		if roll <= 0 then
+			return it.a.id
+		end
+	end
+	return pool[#pool].a.id
+end
+
+local function broadcastRare(s: State, id: string, mutation: number)
+	local a = Config.AnimalById[id]
+	if a.rarity >= 4 or mutation == 2 then
+		event:FireAllClients("rare", s.player.UserId, s.player.DisplayName, id, mutation)
+	end
+end
+
+local function hatch(s: State)
+	local p = s.profile
+	local egg = table.remove(p.nest, 1)
+	if not egg then
+		return
+	end
+	local id
+	if egg.k == "pianka" then
+		id = "Pianka"
+	elseif p.hatched == 0 then
+		id = "Chick"
+	elseif egg.k == "big3" or egg.k == "big2" or egg.k == "gift7" then
+		id = pickAnimal(egg.r, 4)
+	elseif egg.k == "big1" then
+		id = pickAnimal(egg.r, 3)
+	else
+		id = pickAnimal(egg.r, 1)
+	end
+	local entry = p.zoo[id]
+	local isNew = entry == nil
+	if not entry then
+		entry = { c = 0, m = 0 }
+		p.zoo[id] = entry
+	end
+	entry.c += 1
+	entry.m = math.max(entry.m, egg.m)
+	local before = ringsOpen(p)
+	p.hatched += 1
+	s.progress = 0
+	s.hatchTime = hatchSeconds(p)
+	updateZoo(s)
+	updateNest(s)
+	updateStats(s)
+	event:FireAllClients("hatch", s.plot.index, id, egg.m, levelOf(entry), isNew)
+	broadcastRare(s, id, egg.m)
+	local after = ringsOpen(p)
+	if after > before then
+		event:FireClient(s.player, "gate", after)
+	end
+end
+
+local function toNest(s: State, eggs: { Carried })
+	if #eggs == 0 then
+		return
+	end
+	local wasEmpty = #s.profile.nest == 0
+	for _, c in eggs do
+		table.insert(s.profile.nest, c)
+	end
+	if wasEmpty then
+		s.progress = 0
+		s.hatchTime = if s.profile.hatched == 0 then Config.FirstHatchTime else hatchSeconds(s.profile)
+	end
+	updateNest(s)
+end
+
+-- Weather and the show clock
+local showStart = now()
+workspace:SetAttribute("ShowStart", showStart)
+workspace:SetAttribute("ShowCycle", Config.ShowCycle)
+
+local function setWeather(kind: string?, length: number)
+	workspace:SetAttribute("Weather", kind)
+	workspace:SetAttribute("WeatherUntil", if kind then now() + length else 0)
+	if kind then
+		task.delay(length, function()
+			if workspace:GetAttribute("Weather") == kind then
+				workspace:SetAttribute("Weather", nil)
+			end
+		end)
+	end
+end
+
+-- Big Egg: it falls, lands, and players stomp it open together
+type Big = { pos: Vector3, ring: number, land: number, ends: number, stomps: number, who: { [Player]: number } }
+local big: Big? = nil
+
+local function lowestOpenRing(): number
+	local low = #Config.Rings
+	local any = false
+	for _, s in states do
+		if s.loaded or not store then
+			low = math.min(low, ringsOpen(s.profile))
+			any = true
+		end
+	end
+	return if any then low else 1
+end
+
+local function finishBig()
+	local b = big
+	if not b then
+		return
+	end
+	big = nil
+	local count = 0
+	for _ in b.who do
+		count += 1
+	end
+	local tier = math.min(count, 3)
+	workspace:SetAttribute("BigEgg", nil)
+	event:FireAllClients("bigcrack", b.pos, tier)
+	for player, s in states do
+		if b.who[player] then
+			toNest(s, { { r = b.ring, m = if tier >= 3 then 1 else 0, k = "big" .. tier } })
+			event:FireClient(player, "bigprize", tier, b.ring)
+		elseif tier > 0 then
+			toNest(s, { { r = b.ring, m = 0, k = "egg" } })
+			event:FireClient(player, "bigprize", 0, b.ring)
+		end
+	end
+end
+
+local function startBig()
+	if big then
+		return
+	end
+	local ring = lowestOpenRing()
+	local pos: Vector3? = nil
+	for _ = 1, 10 do
+		pos = freeSpot(ring, nil)
+		if pos then
+			break
+		end
+	end
+	if not pos then
+		return
+	end
+	local t = now()
+	big = { pos = pos, ring = ring, land = t + 3, ends = t + 3 + Config.BigEggTime, stomps = 0, who = {} }
+	workspace:SetAttribute("BigEgg", pos)
+	workspace:SetAttribute("BigEggLand", t + 3)
+	workspace:SetAttribute("BigEggEnds", t + 3 + Config.BigEggTime)
+	workspace:SetAttribute("BigEggStomps", 0)
+	workspace:SetAttribute("BigEggPlayers", 0)
+	workspace:SetAttribute("BigEggRing", ring)
+	task.delay(3 + Config.BigEggTime, finishBig)
+end
+
+-- Pianka runs around a ring, leaving paw prints. Touch her for the secret egg
+local pianka: { start: number, r: number, a: number, dir: number, caught: { [Player]: boolean } }? = nil
+
+local function startPianka()
+	local ring = Config.Rings[lowestOpenRing()]
+	local r = (ring.inner + ring.outer) / 2
+	-- Start near whoever is out on the island so she is easy to find
+	local a = rng:NextNumber(0, 2 * math.pi)
+	for _, s in states do
+		local root = rootOf(s.player)
+		if root and flat(root.Position).Magnitude > Config.HomeRadius then
+			a = math.atan2(root.Position.Z, root.Position.X) + 0.4
+			break
+		end
+	end
+	local dir = if rng:NextNumber() < 0.5 then 1 else -1
+	pianka = { start = now(), r = r, a = a, dir = dir, caught = {} }
+	workspace:SetAttribute("Pianka", Vector3.new(r, a, dir))
+	workspace:SetAttribute("PiankaStart", now())
+	task.delay(Config.PiankaTime, function()
+		pianka = nil
+		workspace:SetAttribute("Pianka", nil)
+	end)
+end
+
+task.spawn(function()
+	local last = 0
+	while true do
+		task.wait(1)
+		local t = (now() - showStart) % Config.ShowCycle
+		for _, show in Config.Show do
+			local crossed = if t >= last then (show.at > last and show.at <= t) else (show.at > last or show.at <= t)
+			if crossed then
+				if show.kind == "weather" then
+					setWeather(show.weather, show.length)
+				elseif show.kind == "bigegg" then
+					startBig()
+				elseif show.kind == "pianka" then
+					startPianka()
+				end
+			end
+		end
+		last = t
+	end
+end)
+
+-- Runaway golden egg: it hops away from you, catch it for a sure golden egg
+local function startRunaway(s: State, root: BasePart)
+	local open = ringsOpen(s.profile)
+	local maxR = Config.Rings[open].outer - 8
+	local minR = Config.Rings[1].inner + 8
+	local here = flat(root.Position)
+	local dir = rng:NextUnitVector()
+	dir = Vector3.new(dir.X, 0, dir.Z)
+	if dir.Magnitude < 0.1 then
+		dir = Vector3.new(1, 0, 0)
+	end
+	dir = dir.Unit
+	local p = here + dir * 22
+	local points = {}
+	local speed = walkSpeed(s.profile) * 0.7
+	local step = 1
+	for _ = 1, math.ceil(Config.RunawayTime / step) + 1 do
+		local r = p.Magnitude
+		if r > maxR or r < minR then
+			p = p.Unit * math.clamp(r, minR, maxR)
+		end
+		table.insert(points, Vector3.new(p.X, groundY(p.Magnitude), p.Z))
+		local away = (p - here)
+		away = if away.Magnitude > 0.1 then away.Unit else dir
+		local turn = rng:NextNumber(-0.9, 0.9)
+		local c, sn = math.cos(turn), math.sin(turn)
+		local d = Vector3.new(away.X * c - away.Z * sn, 0, away.X * sn + away.Z * c)
+		p += d * speed * step
+	end
+	s.runaway = { points = points, start = now(), step = step, r = 0 }
+	local list = {}
+	for _, v in points do
+		table.insert(list, { v.X, v.Y, v.Z })
+	end
+	event:FireClient(s.player, "runaway", list, now(), step)
+end
+
+local function runawayAt(rw: { points: { Vector3 }, start: number, step: number }, t: number): Vector3?
+	local k = (t - rw.start) / rw.step
+	if k < 0 or k >= #rw.points - 1 then
+		return nil
+	end
+	local i = math.floor(k)
+	local f = k - i
+	return rw.points[i + 1]:Lerp(rw.points[i + 2], f)
+end
+
+-- Players
+local function freePlot(): Plot?
+	for _, p in plots do
+		if not p.owner then
+			return p
+		end
+	end
+	return nil
+end
+
+local function dailyGift(s: State)
+	local today = os.time() // 86400
+	local p = s.profile
+	if p.day == today then
+		return
+	end
+	p.streak = if p.day == today - 1 then p.streak + 1 else 1
+	p.day = today
+	local seventh = p.streak % 7 == 0
+	toNest(s, { { r = ringsOpen(p), m = 0, k = if seventh then "gift7" else "gift" } })
+	event:FireClient(s.player, "daily", p.streak)
+end
+
+local function sendHome(s: State)
+	local character = s.player.Character
+	if character then
+		local cf = s.plot.cf * CFrame.new(SPOT.spawn + Vector3.new(0, 3.5, 0))
+		character:PivotTo(CFrame.lookAt(cf.Position, (s.plot.cf * CFrame.new(SPOT.nest)).Position + Vector3.new(0, 3.5, 0)))
+	end
+end
+
+local function onCharacter(s: State, character: Model)
+	task.defer(function()
+		if states[s.player] ~= s then
+			return
+		end
+		sendHome(s)
+		applySpeed(s)
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.JumpPower = 50
+			humanoid.UseJumpPower = true
+		end
+	end)
+end
+
+local function onPlayer(player: Player)
+	local plot = freePlot()
+	if not plot then
+		return
+	end
+	plot.owner = player
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local coins = Instance.new("IntValue")
+	coins.Name = "💰"
+	coins.Parent = stats
+	local hatched = Instance.new("IntValue")
+	hatched.Name = "🐣"
+	hatched.Parent = stats
+	stats.Parent = player
+	local s: State = {
+		player = player,
+		plot = plot,
+		profile = newProfile(),
+		loaded = false,
+		eggs = {},
+		carry = {},
+		progress = 0,
+		hatchTime = Config.FirstHatchTime,
+		lastTap = 0,
+		pad = nil,
+		padSince = 0,
+		padDone = false,
+		income = 0,
+		nextEgg = 0,
+		runaway = nil,
+		nextRunaway = os.clock() + Config.RunawayEvery,
+		onEgg = false,
+		lastStomp = 0,
+		saving = false,
+		lastSave = os.clock(),
+	}
+	states[player] = s
+	player:SetAttribute("Plot", plot.index)
+	plot.model:SetAttribute("Owner", player.UserId)
+	plot.model:SetAttribute("OwnerName", player.DisplayName)
+	player.CharacterAdded:Connect(function(character)
+		onCharacter(s, character)
+	end)
+	if player.Character then
+		onCharacter(s, player.Character)
+	end
+	local profile, ok = loadProfile(player)
+	if states[player] ~= s then
+		return
+	end
+	s.profile = profile or newProfile()
+	s.loaded = ok
+	local p = s.profile
+	p.up = p.up or { basket = 1, shoes = 1, nest = 1 }
+	p.zoo = p.zoo or {}
+	p.nest = p.nest or {}
+	-- Coins earned while away, up to a few hours
+	updateZoo(s)
+	if p.savedAt and p.savedAt > 0 then
+		local away = math.clamp(os.time() - p.savedAt, 0, Config.OfflineHours * 3600)
+		if away > 60 and s.income > 0 then
+			p.pot += s.income * away
+			event:FireClient(player, "welcome", math.floor(s.income * away))
+		end
+	end
+	s.hatchTime = if p.hatched == 0 then Config.FirstHatchTime else hatchSeconds(p)
+	updateNest(s)
+	updateCarry(s)
+	updateStats(s)
+	applySpeed(s)
+	-- A new zoo: three eggs wait just outside the gate
+	if p.hatched == 0 and #p.nest == 0 then
+		for i, x in { -5, 0, 5 } do
+			local at = plot.cf * CFrame.new(x, 0, -Config.PlotSize / 2 - 9 - (if i == 2 then 4 else 0))
+			addEgg(s, 1, Vector3.new(at.X, GROUND_Y[1], at.Z), 0, "egg", 0)
+		end
+		event:FireClient(player, "tutorial", true)
+	else
+		dailyGift(s)
+	end
+	player:SetAttribute("Ready", true)
+end
+
+local function onLeave(player: Player)
+	local s = states[player]
+	if not s then
+		return
+	end
+	states[player] = nil
+	saveProfile(s, true)
+	s.plot.owner = nil
+	local m = s.plot.model
+	m:SetAttribute("Owner", 0)
+	m:SetAttribute("OwnerName", nil)
+	m:SetAttribute("Zoo", "[]")
+	m:SetAttribute("Nest", "[]")
+	m:SetAttribute("Pot", 0)
+	m:SetAttribute("NestProgress", 0)
+	if big then
+		big.who[player] = nil
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+Players.PlayerRemoving:Connect(onLeave)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayer, player)
+end
+
+game:BindToClose(function()
+	local left = 0
+	for _, s in states do
+		left += 1
+		task.spawn(function()
+			saveProfile(s, true)
+			left -= 1
+		end)
+	end
+	local start = os.clock()
+	while left > 0 and os.clock() - start < 25 do
+		task.wait(0.2)
+	end
+end)
+
+-- Taps on the egg in the nest and the Home button
+event.OnServerEvent:Connect(function(player: Player, kind: any, ...)
+	local s = states[player]
+	if not s then
+		return
+	end
+	if kind == "tap" then
+		local t = os.clock()
+		if t - s.lastTap < Config.TapCooldown or #s.profile.nest == 0 then
+			return
+		end
+		local root = rootOf(player)
+		local nestPos = (s.plot.cf * CFrame.new(SPOT.nest)).Position
+		if not root or (flat(root.Position) - flat(nestPos)).Magnitude > 16 then
+			return
+		end
+		s.lastTap = t
+		s.progress += 1 / Config.TapsToHatch
+		s.plot.model:SetAttribute("NestProgress", math.min(1, s.progress))
+	elseif kind == "home" then
+		sendHome(s)
+	end
+end)
+
+-- The main loop: pickups, nest, pot, pads, Big Egg, runaway and Pianka
+local function tryBuy(s: State, upgrade: string)
+	local p = s.profile
+	local info = Config.Upgrades[upgrade]
+	local level = (p.up :: any)[upgrade] :: number
+	local price = info.prices[level]
+	if not price then
+		event:FireClient(s.player, "buy", upgrade, false, true)
+		return
+	end
+	if p.coins < price then
+		event:FireClient(s.player, "buy", upgrade, false, false)
+		return
+	end
+	p.coins -= price;
+	(p.up :: any)[upgrade] = level + 1
+	updateStats(s)
+	applySpeed(s)
+	if upgrade == "nest" and #p.nest > 0 then
+		s.hatchTime = math.min(s.hatchTime, hatchSeconds(p))
+	end
+	event:FireClient(s.player, "buy", upgrade, true, false)
+end
+
+local accrue = 0
+RunService.Heartbeat:Connect(function(dt: number)
+	local t = now()
+	local clock = os.clock()
+	accrue += dt
+	local tick = accrue >= 1
+	if tick then
+		accrue -= 1
+	end
+	for player, s in states do
+		local p = s.profile
+		-- Coins flow into the pot every second
+		if tick and s.income > 0 then
+			p.pot += s.income
+			s.plot.model:SetAttribute("Pot", math.floor(p.pot))
+		end
+		-- The egg in the nest hatches when its time is up or it was tapped enough
+		if #p.nest > 0 then
+			s.progress += dt / math.max(0.2, s.hatchTime)
+			if s.progress >= 1 then
+				hatch(s)
+			elseif tick then
+				s.plot.model:SetAttribute("NestProgress", s.progress)
+			end
+		end
+		-- Eggs that waited too long fade away, new ones fall
+		for i = #s.eggs, 1, -1 do
+			if t > s.eggs[i].die then
+				removeEgg(s, i, "expired")
+			end
+		end
+		if clock >= s.nextEgg and #s.eggs < Config.EggsAlive and player:GetAttribute("Ready") then
+			s.nextEgg = clock + Config.EggSpawnEvery
+			if p.hatched > 0 or #p.nest > 0 or #s.carry > 0 then
+				spawnEgg(s)
+			end
+		end
+		if clock - s.lastSave > Config.AutosaveEvery then
+			s.lastSave = clock
+			task.spawn(saveProfile, s, false)
+		end
+		local root = rootOf(player)
+		if not root then
+			continue
+		end
+		local pos = root.Position
+		local here = flat(pos)
+		-- Catch eggs
+		local cap = basketSize(p)
+		for i = #s.eggs, 1, -1 do
+			local e = s.eggs[i]
+			if #s.carry >= cap then
+				break
+			end
+			if t >= e.land - Config.AirCatchWindow and (flat(e.pos) - here).Magnitude < Config.EggReach and pos.Y - e.pos.Y < 9 then
+				local air = e.fall > 0 and t < e.land + 0.15
+				local m = e.m
+				if air and m == 0 and rng:NextNumber() < Config.AirCatchGoldenChance then
+					m = 1
+				end
+				table.insert(s.carry, { r = e.r, m = m, k = e.k })
+				removeEgg(s, i, if air then "air" else "caught")
+				updateCarry(s)
+			end
+		end
+		local plotCf = s.plot.cf
+		local localPos = plotCf:PointToObjectSpace(pos)
+		local inPlot = math.abs(localPos.X) < Config.PlotSize / 2 + 1 and math.abs(localPos.Z) < Config.PlotSize / 2 + 1 and localPos.Y < 12
+		if inPlot then
+			-- Drop eggs into the nest
+			if #s.carry > 0 and (Vector3.new(localPos.X, 0, localPos.Z) - SPOT.nest).Magnitude < 5.5 then
+				local eggs = s.carry
+				s.carry = {}
+				toNest(s, eggs)
+				updateCarry(s)
+				event:FireClient(player, "nested", #eggs)
+			end
+			-- Collect the pot
+			if p.pot >= 1 and (Vector3.new(localPos.X, 0, localPos.Z) - SPOT.pot).Magnitude < Config.PotReach then
+				local amount = math.floor(p.pot)
+				p.pot -= amount
+				p.coins += amount
+				s.plot.model:SetAttribute("Pot", 0)
+				updateStats(s)
+				event:FireClient(player, "shower", amount)
+			end
+			-- Upgrade pads: stand still on one for a moment
+			local onPad: string? = nil
+			for _, name in { "basket", "shoes", "nestUp" } do
+				local spot = SPOT[name]
+				if math.abs(localPos.X - spot.X) < 3.6 and math.abs(localPos.Z - spot.Z) < 3.6 then
+					onPad = if name == "nestUp" then "nest" else name
+				end
+			end
+			if onPad ~= s.pad then
+				s.pad = onPad
+				s.padSince = clock
+				s.padDone = false
+			elseif onPad and not s.padDone and clock - s.padSince >= Config.PadHold then
+				s.padDone = true
+				tryBuy(s, onPad)
+			end
+		else
+			s.pad = nil
+		end
+		-- Big Egg stomps: land on top of it
+		local b = big
+		if b and t >= b.land then
+			local d = (flat(b.pos) - here).Magnitude
+			local top = b.pos.Y + 9
+			local onTop = d < 6 and pos.Y > top - 1.5 and pos.Y < top + 4
+			if onTop and not s.onEgg and clock - s.lastStomp > Config.BigEggStompGap then
+				s.lastStomp = clock
+				b.stomps += 1
+				local first = b.who[player] == nil
+				b.who[player] = (b.who[player] or 0) + 1
+				local count = 0
+				for _ in b.who do
+					count += 1
+				end
+				workspace:SetAttribute("BigEggStomps", b.stomps)
+				workspace:SetAttribute("BigEggPlayers", count)
+				event:FireAllClients("stomp", player.UserId, b.stomps, first)
+				if b.stomps >= 12 + 4 * (count - 1) then
+					finishBig()
+				end
+			end
+			s.onEgg = onTop
+		else
+			s.onEgg = false
+		end
+		-- The runaway egg
+		local rw = s.runaway
+		if rw then
+			local at = runawayAt(rw, t)
+			if not at then
+				s.runaway = nil
+				event:FireClient(player, "runaway", nil)
+			elseif (flat(at) - here).Magnitude < Config.EggReach + 0.8 and pos.Y - at.Y < 9 then
+				s.runaway = nil
+				local m = if rng:NextNumber() < 0.12 then 2 else 1
+				local ringIndex = 1
+				for i, ring in Config.Rings do
+					if at.Magnitude < ring.outer then
+						ringIndex = i
+						break
+					end
+				end
+				table.insert(s.carry, { r = ringIndex, m = m, k = "egg" })
+				updateCarry(s)
+				event:FireClient(player, "runaway", nil, true)
+			end
+		elseif clock >= s.nextRunaway then
+			s.nextRunaway = clock + Config.RunawayEvery
+			if here.Magnitude > Config.Rings[1].inner + 10 and p.hatched >= 3 then
+				startRunaway(s, root)
+			end
+		end
+		-- Pianka
+		local pk = pianka
+		if pk and not pk.caught[player] then
+			local at = Config.piankaAt(pk.r, pk.a, pk.dir, t - pk.start)
+			if (at - here).Magnitude < 6 then
+				pk.caught[player] = true
+				toNest(s, { { r = #Config.Rings, m = 0, k = "pianka" } })
+				event:FireAllClients("piankacaught", player.UserId, player.DisplayName)
+			end
+		end
+	end
+end)
