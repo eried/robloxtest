@@ -220,8 +220,9 @@ def ambience():
     s = Song(60)
     sea = s.track("seashore", 110, reverb=60)
     birds = s.track("birds", 70, pan=90, reverb=70)
-    for k in range(0, 40, 8):
-        sea.append((k, 8.2, n("C4"), 90))
+    # Alternate notes so one wave never cuts off the next
+    for i, k in enumerate(range(0, 40, 8)):
+        sea.append((k, 8.4, n("C4") if i % 2 == 0 else n("D4"), 90))
     for k in [1, 4.5, 9, 13, 17.5, 22, 26, 31, 35]:
         birds.append((k, 1.2, n("C6") + (int(k) % 3) * 4, 70))
     wav = s.render(os.path.join(TMP, "ambience.wav"), gain=0.6)

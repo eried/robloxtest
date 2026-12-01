@@ -187,8 +187,13 @@ local tapFill = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDi
 corner(tapFill, 5)
 local tapFillBar = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(110, 230, 120), Parent = tapFill })
 corner(tapFillBar, 5)
-local lastProgress = 0
-local progressAt = 0
+-- How ready the front egg in a nest is: the server's last value plus the time since
+local function nestProgress(plot: Model): number
+	local progress = (plot:GetAttribute("NestProgress") :: number?) or 0
+	local at = (plot:GetAttribute("NestAt") :: number?) or now()
+	local nestTime = (plot:GetAttribute("NestTime") :: number?) or 5
+	return math.clamp(progress + (now() - at) / math.max(nestTime, 0.2), 0, 1)
+end
 
 -- When the thing to go to is off screen, a big arrow at the edge points at it
 local edgeArrow = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundColor3 = Color3.fromRGB(255, 255, 255), Visible = false, Parent = gui })
@@ -850,7 +855,7 @@ local function clearRunaway(caught: boolean?)
 	runaway = nil
 	if caught then
 		sound("Sparkle", 0.9)
-		sound("Pop", 1, 1.4)
+		sound("Pop", 1, 2 ^ (7 / 12))
 		duck(2)
 	else
 		sound("Squeak", 0.6, 0.8)
@@ -1100,6 +1105,7 @@ local function shake(gui: GuiObject)
 	end)
 end
 local homePulse = 0
+local decoHint: { at: Vector3, untilT: number }? = nil
 local gateHint: { ring: number, untilT: number }? = nil
 
 -- Server messages
@@ -1122,7 +1128,7 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 		if a >= 25 then
 			sound("Shower", 0.9)
 		else
-			sound("Coin", 0.8, 0.95 + math.random() * 0.1)
+			sound("Coin", 0.8)
 		end
 		local plot = myPlot()
 		if plot then
@@ -1144,6 +1150,10 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 			sound("Nope", 0.8)
 			shake(coinPill)
 		end
+	elseif kind == "deco" then
+		confetti(a + Vector3.new(0, 3, 0), 60)
+		sound("Sparkle", 0.9)
+		decoHint = { at = a, untilT = os.clock() + 4 }
 	elseif kind == "full" then
 		sound("Full", 0.8)
 		shake(carryPill)
@@ -1250,7 +1260,8 @@ local function tapEgg()
 	event:FireServer("tap")
 	local plot = myPlot()
 	local progress = if plot then (plot:GetAttribute("NestProgress") :: number?) or 0 else 0
-	sound("Tink", 0.6, ladder(math.clamp(math.floor(progress * 5) + 2, 1, 7)))
+	local step = math.clamp(math.floor(progress * 5) + 2, 1, 5)
+	sound("Tink", 0.55 + step * 0.05, ladder(step))
 end
 tapButton.Activated:Connect(tapEgg)
 
@@ -1479,6 +1490,7 @@ end
 
 -- Candy clouds, found once
 local cloudParts: { BasePart } = {}
+local cloudBase: { [BasePart]: CFrame } = {}
 local cloudFolder = world:WaitForChild("Props"):WaitForChild("Clouds", 10)
 for _, c in (if cloudFolder then cloudFolder:GetChildren() else {}) do
 	if c.Name == "BounceCloud" and c:IsA("BasePart") then
@@ -1676,7 +1688,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 				-- The front egg in the nest wobbles more as it gets ready
 				local first = view.nestEggs[1]
 				if first then
-					local progress = (view.model:GetAttribute("NestProgress") :: number?) or 0
+					local progress = nestProgress(view.model)
 					local base = (view.cf * CFrame.new(Config.Spots.nest)).Position + Vector3.new(0, 0.9, 0)
 					local w = 0.05 + progress * 0.25
 					first:PivotTo(CFrame.new(base) * CFrame.Angles(math.sin(clock * (8 + progress * 14)) * w, 0, math.cos(clock * (7 + progress * 12)) * w))
@@ -1694,18 +1706,24 @@ RunService.RenderStepped:Connect(function(dt: number)
 	tapButton.Visible = nearNest
 	if nearNest and plot then
 		tapButton.Rotation = math.sin(clock * 6) * 6
-		local progress = (plot:GetAttribute("NestProgress") :: number?) or 0
-		if progress ~= lastProgress then
-			lastProgress = progress
-			progressAt = clock
-		end
-		local nestTime = (plot:GetAttribute("NestTime") :: number?) or 5
-		tapFillBar.Size = UDim2.fromScale(math.clamp(progress + (clock - progressAt) / nestTime, 0, 1), 1)
+		tapFillBar.Size = UDim2.fromScale(nestProgress(plot), 1)
 		local ready = math.min(Config.TapBucket, tapPower + (os.clock() - tapAt) * Config.TapPerSecond) >= 1 / Config.TapsToHatch
 		tapButton.BackgroundColor3 = if ready then Color3.fromRGB(255, 230, 90) else Color3.fromRGB(150, 140, 120)
 		tapButton.TextTransparency = if ready then 0 else 0.5
 		if clock - lastNear > 3 then
 			lastNear = clock
+		end
+	end
+	-- Candy clouds bob gently, the near ones only
+	if root then
+		for i, cloud in cloudParts do
+			if (cloud.Position - root.Position).Magnitude < 120 then
+				local base = cloudBase[cloud] or cloud.CFrame
+				cloudBase[cloud] = base
+				local k = math.sin(clock * 2 + i)
+				cloud.CFrame = base + Vector3.new(0, k * 0.5, 0)
+				cloud.Size = Vector3.new(9 + k * 0.4, 2.4 - k * 0.3, 9 + k * 0.4)
+			end
 		end
 	end
 	-- Candy clouds bounce me up high
@@ -1785,7 +1803,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		if resting and not ambience.IsPlaying then
 			ambience:Play()
 		end
-		local want = (if resting then 0.5 else 0) * duckK
+		local want = (if resting then 0.3 else 0) * duckK
 		ambience.Volume += (want - ambience.Volume) * math.min(1, dt * 1.5)
 	end
 	for i, track in ringMusic do
@@ -1807,7 +1825,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if not target and root then
 		local bp = workspace:GetAttribute("BigEgg") :: Vector3?
 		local carrying = #carryList(player)
-		if bp then
+		if decoHint and clock < decoHint.untilT then
+			target, targetIcon = decoHint.at, "🎪"
+		elseif bp then
 			target, high, targetIcon = bp, 26, "⭐"
 		elseif info and piankaModel then
 			target, targetIcon = piankaModel:GetPivot().Position, "🐈"
@@ -1863,17 +1883,24 @@ RunService.RenderStepped:Connect(function(dt: number)
 				dir = Vector2.new(1, 0)
 			end
 			dir = dir.Unit
-			local reach = math.min((view.X / 2 - 50) / math.max(math.abs(dir.X), 0.01), (view.Y / 2 - 60) / math.max(math.abs(dir.Y), 0.01))
-			local bob = 1 + math.sin(clock * 6) * 0.06
-			local at = center + dir * reach * bob
-			-- Stay clear of the Book at the top right and Home and jump at the bottom right
-			if at.X > view.X - 150 then
-				at = Vector2.new(at.X, math.clamp(at.Y, 130, view.Y - 230))
-			end
-			at = Vector2.new(at.X, math.max(at.Y, 90))
-			-- The screen point is from the top of the screen; this layer starts below the Roblox bar
+			-- Work in this layer's own space, which starts below the Roblox bar and inside the notch
 			local inset = gui.AbsolutePosition or Vector2.zero
-			edgeArrow.Position = UDim2.fromOffset(at.X - inset.X, at.Y - inset.Y)
+			local size = gui.AbsoluteSize or view
+			local mid = center - inset
+			local margin = 72
+			local reach = math.min((size.X / 2 - margin) / math.max(math.abs(dir.X), 0.01), (size.Y / 2 - margin) / math.max(math.abs(dir.Y), 0.01))
+			local at = mid + dir * reach * (0.96 + math.sin(clock * 6) * 0.04)
+			-- On the right, stay between the Book and Home buttons
+			if at.X > size.X - 150 then
+				local top = bookButton.AbsolutePosition.Y - inset.Y + bookButton.AbsoluteSize.Y + 44
+				local bottom = homeButton.AbsolutePosition.Y - inset.Y - 44
+				if bottom > top then
+					at = Vector2.new(at.X, math.clamp(at.Y, top, bottom))
+				else
+					at = Vector2.new(size.X - 230, at.Y)
+				end
+			end
+			edgeArrow.Position = UDim2.fromOffset(at.X, at.Y)
 			edgePointer.Rotation = math.deg(math.atan2(dir.Y, dir.X))
 			edgeIcon.Text = targetIcon
 			edgeArrow.Visible = true

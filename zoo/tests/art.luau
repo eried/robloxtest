@@ -149,7 +149,7 @@ end
 
 -- Showcase 3 at x = -1500: eye level, a kid with a stack of eggs catching one, animals all around, a gate behind
 local T = V3.new(-1500, 0, 0)
-ground(T, 160, roblox.Color3.fromRGB(120, 205, 90))
+ground(T, 900, roblox.Color3.fromRGB(120, 205, 90))
 local function box(name: string, size: any, at: any, color: any, parent: any?)
 	local b = Engine.Instance.new("Part")
 	b.Name = name
@@ -211,7 +211,7 @@ for k = -4, 4 do
 	end
 end
 -- Eggs falling everywhere
-for i, e in { { -16, 14, 2, 2 }, { 14, 19, 0, 3 }, { -6, 22, 6, 1 }, { 20, 11, 10, 4 }, { -20, 9, 12, 3 }, { 9, 26, 14, 2 } } do
+for i, e in { { -17, 10, 2, 2 }, { 15, 12, 0, 3 }, { -9, 13, 6, 1 }, { 20, 8, 10, 4 }, { -21, 7, 12, 3 }, { 10, 14, 14, 2 } } do
 	place(Animals.egg(e[4], if i == 3 then 1 else 0, 3), T + V3.new(e[1], e[2], e[3]), i * 50)
 end
 

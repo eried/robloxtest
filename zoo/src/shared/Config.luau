@@ -5,13 +5,13 @@ Config.GameName = "Catch an Egg!"
 
 -- Sounds, set by CI when uploaded
 Config.Sounds = {
-	SfxId = 110489042709034,
+	SfxId = 0,
 	MusicId = 118608858868729,
 	PartyId = 74900953525595,
 	BeachId = 84341515725262,
 	SnowId = 89674951487406,
 	CandyId = 91483009192426,
-	AmbienceId = 138602184682290,
+	AmbienceId = 0,
 }
 
 Config.Sfx = {
@@ -39,7 +39,7 @@ Config.Sfx = {
 	Buy = { 18.865, 1.24 },
 	Hatch1 = { 20.355, 0.912 },
 	Hatch1b = { 21.517, 0.675 },
-	Hatch1c = { 22.443, 0.845 },
+	Hatch1c = { 22.442, 0.845 },
 	Hatch2 = { 23.538, 1.209 },
 	Hatch3 = { 24.997, 2.655 },
 	Hatch4 = { 27.902, 3.426 },
@@ -198,19 +198,19 @@ Config.RunawayTime = 25
 
 -- Spots in a zoo plot, in its own space where -Z points out to the island
 Config.Spots = {
-	spawn = Vector3.new(0, 0, 8),
+	spawn = Vector3.new(0, 0, -17),
 	nest = Vector3.new(0, 0, -9),
 	pot = Vector3.new(13, 0, -14),
-	basket = Vector3.new(-15, 0, -12),
+	basket = Vector3.new(-15, 0, -10.8),
 	shoes = Vector3.new(-15, 0, -2),
 	nestUp = Vector3.new(-15, 0, 8),
 	eggPad = Vector3.new(-15, 0, 18),
-	decoPad = Vector3.new(-15, 0, -19),
+	decoPad = Vector3.new(-15, 0, -18),
 	-- One pen per ring at the back of the zoo, and Pianka's pedestal between them
 	pens = { Vector3.new(-1, 0, 2), Vector3.new(13, 0, 2), Vector3.new(-1, 0, 15), Vector3.new(13, 0, 15) },
 	pedestal = Vector3.new(6, 0, 8.5),
 }
-Config.PenSize = Vector2.new(12, 11)
+Config.PenSize = Vector2.new(11, 10)
 -- Where each animal stands in its ring's pen, by rarity: four corners of the pen
 Config.PenSpots = { Vector3.new(-3, 0, -2.5), Vector3.new(3, 0, -2.5), Vector3.new(-3, 0, 2.5), Vector3.new(3, 0, 2.5) }
 function Config.animalSpot(id: string): Vector3
@@ -222,7 +222,7 @@ function Config.animalSpot(id: string): Vector3
 end
 
 -- Zoo decorations bought on the 🎪 pad: each one costs more
-Config.DecoPrices = { 500, 1100, 2400, 5300, 11700, 25800, 56700, 125000, 274000, 604000 }
+Config.DecoPrices = { 500, 1100, 2400, 5300, 11700, 25800, 56700, 250000, 800000, 2500000 }
 
 -- Where Pianka runs t seconds after she shows up
 function Config.piankaAt(r: number, a: number, dir: number, t: number): Vector3

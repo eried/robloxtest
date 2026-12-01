@@ -73,7 +73,8 @@ def voice(f0, vowels, kind="saw", vib=0.0, vib_rate=6.0, shift=1.0, q=12.0):
     """A cartoon voice: a buzzy source through three formants that move between vowels"""
     sec = len(f0) / SR
     tt = np.arange(len(f0)) / SR
-    jitter = 1 + 0.015 * lowpass(rng.standard_normal(len(f0)), 400)
+    wobble = lowpass(rng.standard_normal(len(f0)), 400)
+    jitter = 1 + 0.015 * wobble / max(1e-9, wobble.std())
     f = f0 * (1 + vib * np.sin(2 * np.pi * vib_rate * tt)) * jitter
     # Soften the buzz before the formants shape it: a real 2.5 kHz low pass
     src = osc(f, kind)
@@ -158,7 +159,8 @@ S = {}
 
 # Picking up an egg: a round bloop, the game raises its pitch for each egg on the stack
 # A round blip that lands on F5, in the key of the songs
-S["Pop"] = env(osc(glide(560, 698.46, 0.1, 0.4)) * 0.9 + osc(glide(1120, 1396.9, 0.1, 0.4)) * 0.15, 0.002, 0.06)
+pop_f = np.concatenate([glide(560, 698.46, 0.035), np.full(int(0.065 * SR), 698.46)])
+S["Pop"] = env(osc(pop_f) * 0.9 + osc(pop_f * 2) * 0.15, 0.002, 0.05)
 # Dropping eggs into the nest: soft thump and a bounce
 S["Drop"] = mix((0, env(osc(glide(760, 320, 0.12)) + 0.3 * osc(glide(1520, 640, 0.12)), 0.002, 0.05)), (0.0, decay(biquad_bp(noise(0.08), 1800, 3), 35) * 0.5))
 # A soft wooden tok when you press the tap button
