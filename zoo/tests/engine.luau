@@ -79,6 +79,12 @@ function task.defer(f: any, ...)
 end
 -- Lets a test run a function inside the engine's scheduler, so it can wait
 Engine.spawn = task.spawn
+-- Lets a test make instances
+Engine.Instance = {
+	new = function(class: string): any
+		return Engine.newInstance(class)
+	end,
+}
 function task.wait(s: number?)
 	local th = coroutine.running()
 	local start = Engine.now
@@ -282,6 +288,10 @@ local function newInstance(class: string): any
 	return self
 end
 Engine.new = newInstance
+
+Engine.newInstance = function(class: string): any
+	return newInstance(class)
+end
 
 local function isInstance(v: any): boolean
 	return type(v) == "table" and getmetatable(v) == InstMT

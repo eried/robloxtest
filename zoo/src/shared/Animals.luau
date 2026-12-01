@@ -70,7 +70,8 @@ local function legs4(k: Kit, w: number, front: number, back: number, h: number, 
 	local t = thick or 0.45
 	for _, x in { -w, w } do
 		for _, z in { front, back } do
-			local leg = k.box("Leg", Vector3.new(t, h, t), Vector3.new(x, h / 2, z), color)
+			-- Rounded legs, a little longer so they reach the ground
+			local leg = k.blob("Leg", Vector3.new(t * 1.15, h + 0.3, t * 1.15), Vector3.new(x, h / 2, z), color)
 			leg:SetAttribute("Swing", if (x < 0) == (z < 0) then 1 else -1)
 		end
 	end
@@ -306,8 +307,8 @@ end
 
 BUILD.Unicorn = function(k)
 	local c = Color3.fromRGB(255, 252, 255)
-	k.blob("Body", Vector3.new(1.8, 1.7, 3), Vector3.new(0, 2.1, 0.3), c)
-	k.blob("Neck", Vector3.new(0.9, 1.6, 1), Vector3.new(0, 3.0, -1), c, CFrame.Angles(math.rad(25), 0, 0))
+	k.blob("Body", Vector3.new(2.1, 1.9, 3.2), Vector3.new(0, 2.2, 0.3), c)
+	k.blob("Neck", Vector3.new(1.0, 1.8, 1.1), Vector3.new(0, 3.1, -1), c, CFrame.Angles(math.rad(25), 0, 0))
 	k.blob("Head", Vector3.new(1.1, 1.1, 1.7), Vector3.new(0, 3.7, -1.6), c)
 	k.eyes(3.95, -2.1, 0.4, 0.26)
 	local horn = k.box("Horn", Vector3.new(0.25, 1.3, 0.25), Vector3.new(0, 4.75, -1.85), Color3.fromRGB(255, 215, 90), CFrame.Angles(math.rad(-20), 0, 0))
