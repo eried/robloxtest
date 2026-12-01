@@ -30,13 +30,13 @@ jobs:
 
       - name: Playtest with bots
         run: |
-          curl -sSL -o "$RUNNER_TEMP/lune.zip" https://github.com/lune-org/lune/releases/download/v0.8.9/lune-0.8.9-linux-x86_64.zip
+          curl -fsSL --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/lune.zip" https://github.com/lune-org/lune/releases/download/v0.8.9/lune-0.8.9-linux-x86_64.zip
           unzip -o "$RUNNER_TEMP/lune.zip" -d "$RUNNER_TEMP"
           cd zoo && "$RUNNER_TEMP/lune" run tests/zoo.spec.luau | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Get Rojo
         run: |
-          curl -sSL -o "$RUNNER_TEMP/rojo.zip" https://github.com/rojo-rbx/rojo/releases/download/v7.4.4/rojo-7.4.4-linux-x86_64.zip
+          curl -fsSL --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/rojo.zip" https://github.com/rojo-rbx/rojo/releases/download/v7.4.4/rojo-7.4.4-linux-x86_64.zip
           unzip -o "$RUNNER_TEMP/rojo.zip" -d "$RUNNER_TEMP"
 
       - name: Upload sounds
@@ -44,7 +44,10 @@ jobs:
         continue-on-error: true
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
-        run: python3 zoo/tools/publish.py audio | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          # A run that waited in line may be behind: take the sound ids an earlier run saved
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          python3 zoo/tools/publish.py audio | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build place
         id: build
