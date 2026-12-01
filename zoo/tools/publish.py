@@ -33,8 +33,8 @@ if IDS.get("universe"):
 
 
 def ready():
-    """Prints yes when a place id is set, so the workflow knows it can publish"""
-    print("yes" if IDS.get("place") else "no")
+    """Prints yes when the game is known, so the workflow knows it can publish. The place id is looked up from the universe"""
+    print("yes" if IDS.get("place") or IDS.get("universe") else "no")
 
 
 def refs():

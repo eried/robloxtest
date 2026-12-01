@@ -1169,7 +1169,7 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 		toast(nil, tostring(b), Color3.fromRGB(150, 90, 255), 5, c, d, a)
 		local cc = Lighting:FindFirstChild("RareFlash") or new("ColorCorrectionEffect", { Name = "RareFlash", Parent = Lighting })
 		cc.TintColor = Color3.fromRGB(255, 230, 255)
-		cc.Brightness = 0.25
+		cc.Brightness = if UserInputService.VREnabled then 0.05 else 0.25
 		TweenService:Create(cc, TweenInfo.new(1.5), { Brightness = 0, TintColor = Color3.new(1, 1, 1) }):Play()
 	elseif kind == "stomp" then
 		sound("Boing", if a == player.UserId then 0.9 else 0.5, ladder(((b - 1) % 11) + 1), if bigModel then bigModel.PrimaryPart else nil, 200)
@@ -1267,6 +1267,8 @@ tapButton.Activated:Connect(tapEgg)
 
 local flying = false
 local faceIslandAfterFly: (() -> ())? = nil
+-- A black screen for the VR step home
+local fade = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 50, Parent = gui })
 local function flyHome()
 	local root = myRoot()
 	local plot = myPlot()
@@ -1278,6 +1280,20 @@ local function flyHome()
 	local cf = plotCf(plot)
 	local to = (cf * CFrame.new(Config.Spots.nest + Vector3.new(0, 3, 4))).Position
 	local look = (cf * CFrame.new(Config.Spots.nest)).Position
+	if UserInputService.VREnabled then
+		-- In VR a flight would make you dizzy: fade out, step home, fade in
+		event:FireServer("fly")
+		sound("Whoosh", 0.6)
+		fade.Visible = true
+		TweenService:Create(fade, TweenInfo.new(0.25), { BackgroundTransparency = 0 }):Play()
+		task.wait(0.3)
+		root.CFrame = CFrame.lookAt(to, Vector3.new(look.X, to.Y, look.Z))
+		root.AssemblyLinearVelocity = Vector3.zero
+		TweenService:Create(fade, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+		sound("Drop", 0.8)
+		flying = false
+		return
+	end
 	sound("Boing", 1)
 	sound("Whoosh", 0.8)
 	local dist = (flat(to) - flat(from)).Magnitude
@@ -1399,6 +1415,22 @@ closeBook.Activated:Connect(function()
 	book.Visible = false
 end)
 
+-- With a controller, each button shows which button on the pad does it
+local function hint(button: GuiObject, text: string)
+	local h = new("TextLabel", { Name = "PadHint", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 6, 1, 6), Size = UDim2.fromOffset(28, 28), BackgroundColor3 = Color3.fromRGB(40, 30, 60), Text = text, TextSize = 18, Font = FONT, TextColor3 = Color3.new(1, 1, 1), Visible = false, ZIndex = 5, Parent = button })
+	corner(h, 14)
+	return h
+end
+local padHints = { hint(tapButton, "X"), hint(homeButton, "Y"), hint(bookButton, "⬆"), hint(closeBook, "B") }
+local function refreshHints()
+	local pad = UserInputService.GamepadEnabled and string.find(tostring(UserInputService:GetLastInputType()), "Gamepad") ~= nil
+	for _, h in padHints do
+		h.Visible = pad
+	end
+end
+UserInputService.LastInputTypeChanged:Connect(refreshHints)
+refreshHints()
+
 -- Tap an animal for a heart and its voice
 local function heartAt(at: Vector3)
 	local holder = new("Part", { Size = Vector3.one, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CFrame = CFrame.new(at), Parent = fx })
@@ -1410,7 +1442,37 @@ local function heartAt(at: Vector3)
 		holder:Destroy()
 	end)
 end
+local function toggleBook(open: boolean?)
+	sound("Click", 0.8)
+	book.Visible = if open == nil then not book.Visible else open
+	if book.Visible then
+		fillBook()
+	end
+end
 UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	local key = input.KeyCode
+	if key == Enum.KeyCode.ButtonX then
+		if tapButton.Visible then
+			tapEgg()
+		end
+		return
+	elseif key == Enum.KeyCode.ButtonY then
+		sound("Click", 0.8)
+		task.spawn(flyHome)
+		return
+	elseif key == Enum.KeyCode.DPadUp then
+		toggleBook()
+		return
+	elseif key == Enum.KeyCode.ButtonB and book.Visible then
+		toggleBook(false)
+		return
+	elseif (key == Enum.KeyCode.ButtonR1 or key == Enum.KeyCode.ButtonL1) and book.Visible then
+		local tabsCount = #Config.Rings + 1
+		bookTab = (bookTab - 1 + (if key == Enum.KeyCode.ButtonR1 then 1 else -1)) % tabsCount + 1
+		sound("Click", 0.8)
+		fillBook()
+		return
+	end
 	if processed then
 		return
 	end
@@ -1953,6 +2015,9 @@ end)
 
 -- Turn the camera so it looks out of the zoo to the island
 local function faceIsland()
+	if UserInputService.VREnabled then
+		return
+	end
 	local root = myRoot()
 	local plot = myPlot()
 	if not root or not plot then

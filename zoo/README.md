@@ -19,7 +19,9 @@ Eggs are falling from the sky! 🥚 Run under the shadow and catch them, carry t
 
 Kind and fair: no stealing, no trading, no paid random items.
 
-**Genre:** Simulator · **Age:** All ages · **Max players:** 8
+**Genre:** Simulator · **Age:** All ages · **Max players:** 8 · **Devices:** computer, phone, tablet, console, VR
+
+Controller: X taps the egg in the nest, Y flies home, D-pad up opens the Zoo Book (L1/R1 switch pages, B closes). In VR the trip home is a quick fade and the camera is never moved for you.
 
 ## Make it live
 
