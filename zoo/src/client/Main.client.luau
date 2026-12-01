@@ -187,6 +187,9 @@ local tapFillBar = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3
 corner(tapFillBar, 5)
 local lastProgress = 0
 
+-- When the thing to go to is off screen, a big arrow at the edge points at it
+local edgeArrow = new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, Text = "➡️", TextSize = 54, Font = FONT, Visible = false, Parent = gui })
+
 -- Standing on a pad: a bar fills, then it buys
 local padBar = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -150), Size = UDim2.fromOffset(180, 46), BackgroundColor3 = Color3.fromRGB(40, 30, 60), BackgroundTransparency = 0.2, Visible = false, Parent = gui })
 corner(padBar, 23)
@@ -1191,6 +1194,7 @@ end
 tapButton.Activated:Connect(tapEgg)
 
 local flying = false
+local faceIslandAfterFly: (() -> ())? = nil
 local function flyHome()
 	local root = myRoot()
 	local plot = myPlot()
@@ -1228,6 +1232,9 @@ local function flyHome()
 	end
 	sound("Drop", 0.8)
 	flying = false
+	if faceIslandAfterFly then
+		faceIslandAfterFly()
+	end
 end
 homeButton.Activated:Connect(function()
 	sound("Click", 0.8)
@@ -1726,6 +1733,31 @@ RunService.RenderStepped:Connect(function(dt: number)
 	else
 		guideText.Visible = false
 	end
+	edgeArrow.Visible = false
+	if target and root and not book.Visible then
+		local p, onScreen = camera:WorldToViewportPoint(target + Vector3.new(0, 2, 0))
+		local view = camera.ViewportSize
+		local inside = onScreen and p.Z > 0 and p.X > 40 and p.X < view.X - 40 and p.Y > 40 and p.Y < view.Y - 40
+		if not inside and view.X > 0 then
+			local center = view / 2
+			local dir = Vector2.new(p.X, p.Y) - center
+			if p.Z < 0 then
+				dir = -dir
+			end
+			if dir.Magnitude < 1 then
+				dir = Vector2.new(1, 0)
+			end
+			dir = dir.Unit
+			local reach = math.min((view.X / 2 - 50) / math.max(math.abs(dir.X), 0.01), (view.Y / 2 - 60) / math.max(math.abs(dir.Y), 0.01))
+			local bob = 1 + math.sin(clock * 6) * 0.06
+			local at = center + dir * reach * bob
+			-- The screen point is from the top of the screen; this layer starts below the Roblox bar
+			local inset = gui.AbsolutePosition or Vector2.zero
+			edgeArrow.Position = UDim2.fromOffset(at.X - inset.X, at.Y - inset.Y)
+			edgeArrow.Rotation = math.deg(math.atan2(dir.Y, dir.X))
+			edgeArrow.Visible = true
+		end
+	end
 	-- The home button pulses when the basket is full
 	homeButton.Rotation = if clock < homePulse or #carryList(player) >= basketSize() then math.sin(clock * 10) * 10 else 0
 	-- Standing on one of my pads fills a bar, then it buys
@@ -1770,6 +1802,24 @@ task.spawn(function()
 		task.wait(1)
 	end
 end)
+
+-- Turn the camera so it looks out of the zoo to the island
+local function faceIsland()
+	local root = myRoot()
+	local plot = myPlot()
+	if not root or not plot then
+		return
+	end
+	local out = flat(plotCf(plot).Position)
+	out = if out.Magnitude > 0.1 then out.Unit else Vector3.new(1, 0, 0)
+	camera.CFrame = CFrame.lookAt(root.Position - out * 16 + Vector3.new(0, 8, 0), root.Position + out * 10)
+end
+player.CharacterAdded:Connect(function()
+	task.wait(0.6)
+	faceIsland()
+end)
+task.delay(1, faceIsland)
+faceIslandAfterFly = faceIsland
 
 -- Ready
 player:SetAttribute("ClientReady", true)
