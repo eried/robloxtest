@@ -532,6 +532,8 @@ type State = {
 	lastPosAt: number,
 	tapWindow: number,
 	tapSpent: number,
+	catchOffUntil: number,
+	highAt: number,
 }
 local states: { [Player]: State } = {}
 
@@ -548,14 +550,15 @@ local function loadProfile(player: Player, session: string): (Profile?, boolean)
 	if not store then
 		return newProfile(), false
 	end
-	for attempt = 1, 4 do
+	local errors = 0
+	for attempt = 1, 10 do
 		local seen: any = nil
 		local ok = pcall(function()
 			store:UpdateAsync(profileKey(player), function(old: any)
 				local p = old or newProfile()
 				local lock = old and old.lock
-				-- Someone else holds a fresh lock: wait, and only take it over on the last try
-				if lock and lock.id ~= session and os.time() - (lock.t or 0) < Config.LockStale and attempt < 4 then
+				-- Someone else holds a fresh lock: wait for their save, take it over only on the last try
+				if lock and lock.id ~= session and os.time() - (lock.t or 0) < Config.LockStale and attempt < 10 then
 					seen = false
 					return nil
 				end
@@ -570,7 +573,13 @@ local function loadProfile(player: Player, session: string): (Profile?, boolean)
 		if not player.Parent then
 			return nil, false
 		end
-		task.wait(if ok then 3 else attempt)
+		if not ok then
+			errors += 1
+			if errors >= 4 then
+				break
+			end
+		end
+		task.wait(if ok then 3 else errors)
 	end
 	return nil, false
 end
@@ -688,10 +697,10 @@ local function ringsOpen(p: Profile): number
 end
 
 -- Recent egg pad buys make the next one dearer; the extra fades over a minute
-local eggBuys: { [Player]: { n: number, at: number } } = {}
+local eggBuys: { [number]: { n: number, at: number } } = {}
 local function eggPrice(p: Profile, player: Player?): number
 	local base = Config.Rings[ringsOpen(p)].income * Config.EggPrice
-	local b = player and eggBuys[player]
+	local b = player and eggBuys[player.UserId]
 	if not b then
 		return base
 	end
@@ -1121,6 +1130,7 @@ local function runawayAt(rw: { points: { Vector3 }, start: number, step: number 
 end
 
 -- Players
+local retryLoad: (s: any) -> ()
 local function freePlot(): Plot?
 	for _, p in plots do
 		if not p.owner then
@@ -1174,6 +1184,41 @@ local function onCharacter(s: State, character: Model)
 	end)
 end
 
+-- Saves were down at join: try again every minute, then add what was done meanwhile
+retryLoad = function(s: State)
+	event:FireClient(s.player, "nosave")
+	while states[s.player] == s and not s.loaded do
+		task.wait(60)
+		if states[s.player] ~= s then
+			return
+		end
+		local stored, ok = loadProfile(s.player, s.session)
+		if ok and stored and states[s.player] == s then
+			local temp = s.profile
+			stored.coins += temp.coins
+			stored.pot += temp.pot
+			stored.hatched += temp.hatched
+			for k, v in temp.up do
+				(stored.up :: any)[k] = math.max((stored.up :: any)[k] or 1, v)
+			end
+			for id, e in temp.zoo do
+				local have = stored.zoo[id]
+				stored.zoo[id] = if have then { c = have.c + e.c, m = math.max(have.m, e.m) } else e
+			end
+			for _, c in temp.nest do
+				table.insert(stored.nest, c)
+			end
+			s.profile = stored
+			s.loaded = true
+			updateZoo(s)
+			updateNest(s)
+			updateStats(s)
+			applySpeed(s)
+			event:FireClient(s.player, "saved")
+		end
+	end
+end
+
 local function onPlayer(player: Player)
 	local plot = freePlot()
 	local waited = 0
@@ -1181,6 +1226,9 @@ local function onPlayer(player: Player)
 		task.wait(0.5)
 		waited += 0.5
 		plot = freePlot()
+	end
+	if not player.Parent then
+		return
 	end
 	if not plot then
 		player:Kick("This island is full, please try another one")
@@ -1232,6 +1280,8 @@ local function onPlayer(player: Player)
 		lastPosAt = 0,
 		tapWindow = os.clock(),
 		tapSpent = Config.TapBucket,
+		catchOffUntil = 0,
+		highAt = 0,
 	}
 	states[player] = s
 	player:SetAttribute("Plot", plot.index)
@@ -1265,6 +1315,9 @@ local function onPlayer(player: Player)
 	end
 	s.profile = profile or newProfile()
 	s.loaded = ok
+	if not ok and store then
+		task.spawn(retryLoad, s)
+	end
 	local p = s.profile
 	p.up = p.up or { basket = 1, shoes = 1, nest = 1 }
 	p.zoo = p.zoo or {}
@@ -1312,6 +1365,10 @@ local function onLeave(player: Player)
 	end
 	leaving[player.UserId] = true
 	saveProfile(s, true)
+	local waited = os.clock()
+	while (s.saving or s.again) and os.clock() - waited < 30 do
+		task.wait(0.2)
+	end
 	leaving[player.UserId] = nil
 end
 
@@ -1342,6 +1399,9 @@ stomp = function(s: State)
 	local root = rootOf(s.player)
 	local clock = os.clock()
 	if not b or not root or now() < b.land or clock - s.lastStomp < Config.BigEggStompGap then
+		return
+	end
+	if clock < s.suspectUntil or clock - s.highAt > 1 then
 		return
 	end
 	if (flat(b.pos) - flat(root.Position)).Magnitude > 10 or root.Position.Y > b.pos.Y + 40 then
@@ -1400,6 +1460,8 @@ event.OnServerEvent:Connect(function(player: Player, kind: any, ...)
 		if t - s.lastHome > 3 then
 			s.lastHome = t
 			s.flyUntil = t + 4
+			-- No catching while flying, so asking to fly gives no advantage
+			s.catchOffUntil = t + 4
 		end
 	end
 end)
@@ -1414,14 +1476,14 @@ local function tryBuy(s: State, upgrade: string)
 			return
 		end
 		p.coins -= price
-		local b = eggBuys[s.player]
+		local b = eggBuys[s.player.UserId]
 		local n = if b then math.max(0, b.n - (os.clock() - b.at) / 60) else 0
-		eggBuys[s.player] = { n = n + 1, at = os.clock() }
+		eggBuys[s.player.UserId] = { n = n + 1, at = os.clock() }
 		toNest(s, { { r = ringsOpen(p), m = 0, k = "egg" } })
 		updateStats(s)
 		event:FireClient(s.player, "buy", upgrade, true, false)
-		-- Stay on the pad to buy another
-		s.padDone = false
+		-- Stay on the pad to buy another, while you can afford it
+		s.padDone = p.coins < eggPrice(p, s.player)
 		s.padSince = os.clock()
 		return
 	end
@@ -1462,7 +1524,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 			p.pot += s.income
 			s.plot.model:SetAttribute("Pot", math.floor(p.pot))
 		end
-		if tick and eggBuys[player] then
+		if tick and eggBuys[player.UserId] then
 			player:SetAttribute("EggPrice", eggPrice(p, player))
 		end
 		-- The egg in the nest hatches when its time is up or it was tapped enough
@@ -1516,22 +1578,26 @@ RunService.Heartbeat:Connect(function(dt: number)
 		local here = flat(pos)
 		if Config.SpeedCheck then
 			local lp = s.lastPos
+			local moved = if lp then (here - flat(lp)).Magnitude else 0
 			if lp and clock > s.flyUntil then
-				local moved = (here - flat(lp)).Magnitude
-				local limit = walkSpeed(p) * 1.6 * math.max(clock - s.lastPosAt, 1 / 60) + 6
+				local limit = walkSpeed(p) * 1.6 * math.min(clock - s.lastPosAt, 1) + 3
 				if moved > limit then
 					s.suspectUntil = clock + 2
 				end
 			end
-			s.lastPos = pos
-			s.lastPosAt = clock
+			-- Only real moves count, so a short network stall does not look like a jump
+			if not lp or moved > 0.01 or clock > s.flyUntil then
+				s.lastPos = pos
+				s.lastPosAt = clock
+			end
 			if clock < s.suspectUntil then
 				continue
 			end
 		end
 		-- Catch eggs
 		local cap = basketSize(p)
-		for i = #s.eggs, 1, -1 do
+		local catching = clock >= s.catchOffUntil
+		for i = (if catching then #s.eggs else 0), 1, -1 do
 			local e = s.eggs[i]
 			if #s.carry >= cap then
 				if (flat(e.pos) - here).Magnitude < Config.EggReach and t >= e.land and clock - s.lastFull > 2 then
@@ -1594,9 +1660,14 @@ RunService.Heartbeat:Connect(function(dt: number)
 			s.pad = nil
 		end
 
+		-- Up high over the Big Egg: a bounce from here counts
+		local bb = big
+		if bb and (flat(bb.pos) - here).Magnitude < 10 and pos.Y > bb.pos.Y + 6 then
+			s.highAt = clock
+		end
 		-- The runaway egg
 		local rw = s.runaway
-		if rw then
+		if rw and catching then
 			local at = runawayAt(rw, t)
 			if not at then
 				s.runaway = nil
@@ -1623,7 +1694,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 		end
 		-- Pianka
 		local pk = pianka
-		if pk and not pk.caught[player] then
+		if pk and catching and not pk.caught[player] then
 			local close = math.huge
 			for k = 0, 3 do
 				local at = Config.piankaAt(pk.r, pk.a, pk.dir, t - pk.start - k * 0.1)

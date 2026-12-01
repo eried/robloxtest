@@ -33,7 +33,8 @@ Kind and fair: no stealing, no trading, no paid random items.
    { "universe": 1234567890, "place": 9876543210 }
    ```
 4. Push. The workflow playtests, uploads sounds, publishes, sets the name and restarts servers.
-5. Run the workflow by hand with "Make the game public" when ready.
+5. In Creator Hub, Places > Access, set the server size to 8 (one zoo per player).
+6. Run the workflow by hand with "Make the game public" when ready.
 
 Until the ids are set, every run still builds the place file, kept as the `CatchAnEgg-place` artifact on the workflow run (open it in Studio and publish by hand if you like).
 

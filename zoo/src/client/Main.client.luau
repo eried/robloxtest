@@ -547,8 +547,9 @@ local function syncAnimals(view: PlotView)
 			local spot = ANIMAL_SPOTS[Config.AnimalById[a.id] and Config.AnimalById[a.id].index or i] or ANIMAL_SPOTS[1]
 			local home = (view.cf * CFrame.new(spot)).Position
 			local m = Animals.build(a.id, a.m, a.l)
+			-- The model is still at the origin here, so the tap box goes over its body, then all of it moves home
 			local hit = new("Part", { Name = "Hit", Size = Vector3.new(4, 4, 4), Transparency = 1, CanCollide = false, CanQuery = true, CanTouch = false, Anchored = true, Parent = m })
-			hit.CFrame = CFrame.new(home + Vector3.new(0, 2, 0))
+			hit.CFrame = CFrame.new(0, 2, 0)
 			m:PivotTo(CFrame.new(home))
 			m.Parent = fx
 			if a.l > 1 then
@@ -1160,6 +1161,10 @@ event.OnClientEvent:Connect(function(kind: string, a: any, b: any, c: any, d: an
 		sound("Gift", 0.9)
 		duck(2)
 		toast("🎁", "🔥" .. tostring(a), Color3.fromRGB(255, 110, 150), 5)
+	elseif kind == "nosave" then
+		toast("☁️", "🚫", Color3.fromRGB(120, 120, 140), 6)
+	elseif kind == "saved" then
+		toast("☁️", "✅", Color3.fromRGB(110, 200, 120), 4)
 	elseif kind == "welcome" then
 		sound("Shower", 0.8)
 		toast("💰", "+" .. short(a), Color3.fromRGB(255, 190, 50), 5)
@@ -1345,7 +1350,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
 		return
 	end
-	local ray = camera:ViewportPointToRay(input.Position.X, input.Position.Y)
+	local ray = camera:ScreenPointToRay(input.Position.X, input.Position.Y)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { fx }
@@ -1416,8 +1421,17 @@ local function guideTarget(): Vector3?
 	return nil
 end
 
+-- The gate tops, found once
+local gateTops: { BasePart } = {}
+for _, top in (world:WaitForChild("Gates")):GetChildren() do
+	if top.Name == "GateTop" and top:IsA("BasePart") then
+		table.insert(gateTops, top)
+	end
+end
+
 -- Every frame
 local hue = 0
+local rainbowTick = 0
 local lastNear = 0
 local animTick = 0
 RunService.RenderStepped:Connect(function(dt: number)
@@ -1517,14 +1531,19 @@ RunService.RenderStepped:Connect(function(dt: number)
 			end)
 		end
 	end
-	-- Rainbow things shimmer
+	-- Rainbow things shimmer, ten times a second and only close to the camera
 	hue = (hue + dt * 0.25) % 1
-	for i = #rainbowParts, 1, -1 do
-		local p = rainbowParts[i]
-		if not p:IsDescendantOf(workspace) then
-			table.remove(rainbowParts, i)
-		else
-			p.Color = Color3.fromHSV((hue + i * 0.07) % 1, 0.55, 1)
+	rainbowTick += dt
+	if rainbowTick > 0.1 then
+		rainbowTick = 0
+		local eye = camera.CFrame.Position
+		for i = #rainbowParts, 1, -1 do
+			local p = rainbowParts[i]
+			if not p:IsDescendantOf(workspace) then
+				table.remove(rainbowParts, i)
+			elseif (p.Position - eye).Magnitude < 150 then
+				p.Color = Color3.fromHSV((hue + i * 0.07) % 1, 0.55, 1)
+			end
 		end
 	end
 	-- Zoo animals wander a little, only near zoos move
@@ -1706,8 +1725,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 			end
 		elseif gateHint and clock < gateHint.untilT then
 			local best, bestD = nil, math.huge
-			for _, top in (world:FindFirstChild("Gates") :: Folder):GetChildren() do
-				if top.Name == "GateTop" and top:GetAttribute("Ring") == gateHint.ring then
+			for _, top in gateTops do
+				if top:GetAttribute("Ring") == gateHint.ring then
 					local d = ((top :: BasePart).Position - root.Position).Magnitude
 					if d < bestD then
 						best, bestD = (top :: BasePart).Position - Vector3.new(0, 8, 0), d
